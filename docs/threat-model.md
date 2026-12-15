@@ -42,7 +42,7 @@ Grounded in `danieldaeschle/rusty-teams` (`7210e57d`) codebase inspection.
 
 ## 4. Security Release Gates (Required for G5/G6)
 
-- [x] `teamslite-runtime` runs out-of-process with OS sandbox restrictions (`crates/runtime-sandbox`: Windows Job Object `ActiveProcessLimit=1` + UI restrictions; Linux `prctl` `NO_NEW_PRIVS` + `PR_SET_DUMPABLE=0` + `RLIMIT_CORE=0`; seccomp-bpf/Landlock next).
+- [x] `teamslite-runtime` runs out-of-process with OS sandbox restrictions (`crates/runtime-sandbox`: Windows Job Object `ActiveProcessLimit=1` + UI restrictions; Linux `prctl` `NO_NEW_PRIVS` + `PR_SET_DUMPABLE=0` + `RLIMIT_CORE=0` + Landlock ABI v1; seccomp-bpf next).
 - [x] Origin allowlist enforced in runtime + IPC broker (`OriginPolicy` + `validate_redirect_hop` + `proptest` suites).
 - [ ] Zero tokens/cookies/PII in logs, diagnostics bundles, or crash dumps (automated redaction tests).
 - [ ] Refresh secrets in OS keyring only; access tokens memory-only + `zeroize` (`HeldToken`, `GoogleTokenSet`, `TokenBundle`, `McpEndpoint`, `PolicyCookie`, `crypto::unseal_msal_entry` done).

@@ -51,7 +51,7 @@ Note: Upstream `danieldaeschle/rusty-teams` also has historical ADRs in `docs/de
 | Item | Artifact / Evidence | Status |
 |---|---|---|
 | T2.1 `SessionBrowserRuntime` trait + typed IPC | `crates/runtime-host` (`contract.rs`, `protocol.rs` v1, `MAX_IPC_FRAME_BYTES = 4 MiB`, `RuntimeTransport` -> `session::Transport`) | **Done** |
-| T2.2 Out-of-process worker launcher | `crates/runtime-host/src/launcher.rs` + `crates/runtime-sandbox` (Windows Job Object `ActiveProcessLimit=1`/`KILL_ON_JOB_CLOSE`/UI restrictions; Linux `prctl` `PR_SET_NO_NEW_PRIVS`/`PR_SET_DUMPABLE=0`/`RLIMIT_CORE=0`) | **Done** |
+| T2.2 Out-of-process worker launcher | `crates/runtime-host/src/launcher.rs` + `crates/runtime-sandbox` (Windows Job Object `ActiveProcessLimit=1`/`KILL_ON_JOB_CLOSE`/UI restrictions; Linux `prctl` `NO_NEW_PRIVS`/`PR_SET_DUMPABLE=0`/`RLIMIT_CORE=0` + Landlock ABI v1) | **Done** |
 | T2.3 Cookie jar + dual-enforced origin allowlist | `OriginPolicy` in `runtime-host` + `runtime`, `CookieJar` (`HttpOnly`, `Secure`, domain/path, `msal.cache.encryption`, `zeroize`) | **Done** |
 | T2.4 HTML/DOM/layout subset | `crates/runtime/src/{dom,layout}.rs` (`html5ever` via `scraper`, auth form & layout boxes) | **Done** |
 | T2.5 Minimal JS bindings (`JsEngine`) | `crates/runtime/src/js.rs` (`TeamsJsEngine`: `localStorage`/`sessionStorage`, `document.cookie`, `btoa`/`atob`, redacted `console`) | **Done** |

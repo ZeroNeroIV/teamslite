@@ -1,7 +1,7 @@
 use thiserror::Error;
 use url::Url;
 
-use crate::protocol::{FrameError, PolicyCookie};
+use crate::protocol::{FrameError, IpcFormInfo, PolicyCookie};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RuntimeTabHandle {
@@ -41,6 +41,11 @@ pub trait SessionBrowserRuntime: Send + Sync {
     ) -> Result<RuntimeTabHandle, RuntimeError>;
 
     fn navigate(&self, tab: &RuntimeTabHandle, url: &Url) -> Result<String, RuntimeError>;
+
+    fn get_dom_forms(
+        &self,
+        tab: &RuntimeTabHandle,
+    ) -> Result<(String, Vec<IpcFormInfo>), RuntimeError>;
 
     fn evaluate_script(
         &self,

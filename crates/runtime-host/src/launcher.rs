@@ -9,7 +9,8 @@ use url::Url;
 use crate::contract::{RuntimeError, RuntimeTabHandle, SessionBrowserRuntime};
 use crate::policy::{InteractiveAuthState, OriginDecision, OriginPolicy};
 use crate::protocol::{
-    HostRequest, PROTOCOL_VERSION, PolicyCookie, WorkerResponse, decode_frame, encode_frame,
+    HostRequest, IpcFormInfo, PROTOCOL_VERSION, PolicyCookie, WorkerResponse, decode_frame,
+    encode_frame,
 };
 
 struct WorkerIo {
@@ -195,6 +196,16 @@ impl SessionBrowserRuntime for RuntimeHost {
             url: url.to_string(),
         })? {
             WorkerResponse::Navigated { title, .. } => Ok(title),
+            _ => Err(RuntimeError::UnexpectedResponse),
+        }
+    }
+
+    fn get_dom_forms(
+        &self,
+        tab: &RuntimeTabHandle,
+    ) -> Result<(String, Vec<IpcFormInfo>), RuntimeError> {
+        match self.exchange(&HostRequest::GetDomForms { tab_id: tab.tab_id })? {
+            WorkerResponse::DomForms { title, forms } => Ok((title, forms)),
             _ => Err(RuntimeError::UnexpectedResponse),
         }
     }

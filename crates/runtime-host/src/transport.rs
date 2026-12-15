@@ -274,6 +274,13 @@ mod tests {
             Ok("Teams".into())
         }
 
+        fn get_dom_forms(
+            &self,
+            _tab: &RuntimeTabHandle,
+        ) -> Result<(String, Vec<crate::IpcFormInfo>), RuntimeError> {
+            Ok(("Teams".into(), Vec::new()))
+        }
+
         fn evaluate_script(
             &self,
             _tab: &RuntimeTabHandle,

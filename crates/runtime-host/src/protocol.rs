@@ -63,6 +63,37 @@ impl Drop for PolicyCookie {
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IpcFormField {
+    pub name: String,
+    pub input_type: String,
+    pub value: String,
+}
+
+impl std::fmt::Debug for IpcFormField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IpcFormField")
+            .field("name", &self.name)
+            .field("input_type", &self.input_type)
+            .field(
+                "value",
+                if self.value.is_empty() {
+                    &"<empty>"
+                } else {
+                    &"[REDACTED]"
+                },
+            )
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IpcFormInfo {
+    pub action: String,
+    pub method: String,
+    pub fields: Vec<IpcFormField>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HostRequest {
     Ping,
@@ -73,6 +104,9 @@ pub enum HostRequest {
     Navigate {
         tab_id: u64,
         url: String,
+    },
+    GetDomForms {
+        tab_id: u64,
     },
     Evaluate {
         tab_id: u64,
@@ -117,6 +151,10 @@ impl std::fmt::Debug for HostRequest {
                 .field("tab_id", tab_id)
                 .field("url", url)
                 .finish(),
+            Self::GetDomForms { tab_id } => f
+                .debug_struct("GetDomForms")
+                .field("tab_id", tab_id)
+                .finish(),
             Self::Evaluate { tab_id, script } => f
                 .debug_struct("Evaluate")
                 .field("tab_id", tab_id)
@@ -154,13 +192,31 @@ impl std::fmt::Debug for HostRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WorkerResponse {
-    Pong { protocol_version: u32 },
-    TabOpened { tab_id: u64 },
-    Navigated { url: String, title: String },
-    Evaluated { value: serde_json::Value },
-    Cookies { cookies: Vec<PolicyCookie> },
+    Pong {
+        protocol_version: u32,
+    },
+    TabOpened {
+        tab_id: u64,
+    },
+    Navigated {
+        url: String,
+        title: String,
+    },
+    DomForms {
+        title: String,
+        forms: Vec<IpcFormInfo>,
+    },
+    Evaluated {
+        value: serde_json::Value,
+    },
+    Cookies {
+        cookies: Vec<PolicyCookie>,
+    },
     Ok,
-    Error { code: String, message: String },
+    Error {
+        code: String,
+        message: String,
+    },
 }
 
 pub fn encode_frame<T: Serialize>(msg: &T) -> Result<String, FrameError> {

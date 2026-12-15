@@ -30,6 +30,9 @@ fn out_of_process_runtime_enforces_policy_cookies_storage_and_wipe() {
     let title = host.navigate(&tab, &teams_url).unwrap();
     assert_eq!(title, "teams.cloud.microsoft");
 
+    let (_dom_title, forms) = host.get_dom_forms(&tab).unwrap();
+    assert!(forms.is_empty());
+
     host.set_cookies(
         &tab,
         vec![

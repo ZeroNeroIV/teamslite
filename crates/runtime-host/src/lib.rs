@@ -13,7 +13,7 @@ pub use contract::{RuntimeError, RuntimeTabHandle, SessionBrowserRuntime};
 pub use launcher::RuntimeHost;
 pub use policy::{InteractiveAuthState, OriginDecision, OriginPolicy};
 pub use protocol::{
-    HostRequest, MAX_IPC_FRAME_BYTES, PROTOCOL_VERSION, PolicyCookie, SameSitePolicy,
-    WorkerResponse, decode_frame, encode_frame,
+    HostRequest, IpcFormField, IpcFormInfo, MAX_IPC_FRAME_BYTES, PROTOCOL_VERSION, PolicyCookie,
+    SameSitePolicy, WorkerResponse, decode_frame, encode_frame,
 };
 pub use transport::RuntimeTransport;

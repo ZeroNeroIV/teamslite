@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use runtime_host::{
-    HostRequest, InteractiveAuthState, OriginDecision, OriginPolicy, PROTOCOL_VERSION,
-    WorkerResponse,
+    HostRequest, InteractiveAuthState, IpcFormField, IpcFormInfo, OriginDecision, OriginPolicy,
+    PROTOCOL_VERSION, WorkerResponse,
 };
 use url::Url;
 
@@ -178,6 +178,39 @@ impl RuntimeWorker {
                     WorkerResponse::Navigated {
                         url: parsed.to_string(),
                         title,
+                    },
+                    false,
+                )
+            }
+            HostRequest::GetDomForms { tab_id } => {
+                let Some(tab) = self.tabs.get(&tab_id) else {
+                    return (
+                        Self::err("unknown_tab", format!("tab {tab_id} not found")),
+                        false,
+                    );
+                };
+                let forms = tab
+                    .dom
+                    .forms
+                    .iter()
+                    .map(|f| IpcFormInfo {
+                        action: f.action.clone(),
+                        method: f.method.clone(),
+                        fields: f
+                            .fields
+                            .iter()
+                            .map(|field| IpcFormField {
+                                name: field.name.clone(),
+                                input_type: field.input_type.clone(),
+                                value: field.value.clone(),
+                            })
+                            .collect(),
+                    })
+                    .collect();
+                (
+                    WorkerResponse::DomForms {
+                        title: tab.dom.title.clone(),
+                        forms,
                     },
                     false,
                 )

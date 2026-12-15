@@ -194,6 +194,39 @@ impl RuntimeHttpClient {
     }
 }
 
+/// Blocking `HttpFetcher` backed by `RuntimeHttpClient` (`rustls`) and a
+/// single-threaded Tokio runtime for out-of-process `teamslite-runtime`.
+pub struct BlockingRuntimeHttpClient {
+    client: RuntimeHttpClient,
+    rt: tokio::runtime::Runtime,
+}
+
+impl BlockingRuntimeHttpClient {
+    pub fn new(timeout: Duration) -> Result<Self, NetError> {
+        let client = RuntimeHttpClient::new(timeout)?;
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| NetError::RedirectDenied(format!("tokio runtime init failed: {e}")))?;
+        Ok(Self { client, rt })
+    }
+}
+
+impl HttpFetcher for BlockingRuntimeHttpClient {
+    fn fetch_get(
+        &self,
+        url: &Url,
+        cookies: &mut CookieJar,
+        policy: &OriginPolicy,
+        auth: &mut InteractiveAuthState,
+    ) -> Result<HttpResponse, NetError> {
+        self.rt.block_on(
+            self.client
+                .fetch_get_following_policy(url, cookies, policy, auth),
+        )
+    }
+}
+
 /// Synchronous HTTP fetch abstraction used by `RuntimeWorker` so live `rustls`
 /// and deterministic `MockHttpFetcher` tests share the same policy path.
 pub trait HttpFetcher: Send {
@@ -381,6 +414,19 @@ mod tests {
             client
                 .fetch_get_following_policy(&bad, &mut jar, &policy, &mut auth)
                 .await,
+            Err(NetError::RedirectDenied(_))
+        ));
+    }
+
+    #[test]
+    fn blocking_client_rejects_disallowed_start_url_without_network_io() {
+        let client = BlockingRuntimeHttpClient::new(Duration::from_secs(5)).unwrap();
+        let mut jar = CookieJar::default();
+        let policy = OriginPolicy;
+        let mut auth = InteractiveAuthState::default();
+        let bad = Url::parse("http://teams.cloud.microsoft/").unwrap();
+        assert!(matches!(
+            client.fetch_get(&bad, &mut jar, &policy, &mut auth),
             Err(NetError::RedirectDenied(_))
         ));
     }

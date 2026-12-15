@@ -48,6 +48,7 @@ impl SandboxGuard {
                     "linux-no-new-privs",
                     "linux-pr-set-dumpable-0",
                     "linux-rlimit-core-0",
+                    "linux-landlock-best-effort",
                 ],
             }
         }
@@ -90,9 +91,11 @@ pub fn configure_command(
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::process::CommandExt;
-        // Safety: `prctl` and `setrlimit` are async-signal-safe syscalls.
+        let writable_dirs = policy.writable_dirs.clone();
+        // Safety: `prctl`, `setrlimit`, and Landlock syscalls are invoked in `pre_exec`
+        // before exec'ing the untrusted worker binary.
         unsafe {
-            cmd.pre_exec(|| {
+            cmd.pre_exec(move || {
                 if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
                     return Err(std::io::Error::last_os_error());
                 }
@@ -106,11 +109,129 @@ pub fn configure_command(
                 if libc::setrlimit(libc::RLIMIT_CORE, &rlim) != 0 {
                     return Err(std::io::Error::last_os_error());
                 }
+                apply_landlock_best_effort(&writable_dirs)?;
                 Ok(())
             });
         }
     }
 
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn apply_landlock_best_effort(writable_dirs: &[std::path::PathBuf]) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    #[repr(C)]
+    struct LandlockRulesetAttr {
+        handled_access_fs: u64,
+    }
+
+    #[repr(C)]
+    struct LandlockPathBeneathAttr {
+        allowed_access: u64,
+        parent_fd: i32,
+    }
+
+    const LANDLOCK_ACCESS_FS_EXECUTE: u64 = 1 << 0;
+    const LANDLOCK_ACCESS_FS_WRITE_FILE: u64 = 1 << 1;
+    const LANDLOCK_ACCESS_FS_READ_FILE: u64 = 1 << 2;
+    const LANDLOCK_ACCESS_FS_READ_DIR: u64 = 1 << 3;
+    const LANDLOCK_ACCESS_FS_REMOVE_DIR: u64 = 1 << 4;
+    const LANDLOCK_ACCESS_FS_REMOVE_FILE: u64 = 1 << 5;
+    const LANDLOCK_ACCESS_FS_MAKE_CHAR: u64 = 1 << 6;
+    const LANDLOCK_ACCESS_FS_MAKE_DIR: u64 = 1 << 7;
+    const LANDLOCK_ACCESS_FS_MAKE_REG: u64 = 1 << 8;
+    const LANDLOCK_ACCESS_FS_MAKE_SOCK: u64 = 1 << 9;
+    const LANDLOCK_ACCESS_FS_MAKE_FIFO: u64 = 1 << 10;
+    const LANDLOCK_ACCESS_FS_MAKE_BLOCK: u64 = 1 << 11;
+    const LANDLOCK_ACCESS_FS_MAKE_SYM: u64 = 1 << 12;
+
+    const LANDLOCK_RULE_PATH_BENEATH: u32 = 1;
+    const SYS_LANDLOCK_CREATE_RULESET: libc::c_long = 444;
+    const SYS_LANDLOCK_ADD_RULE: libc::c_long = 445;
+    const SYS_LANDLOCK_RESTRICT_SELF: libc::c_long = 446;
+
+    let read_access =
+        LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR;
+    let write_access = read_access
+        | LANDLOCK_ACCESS_FS_WRITE_FILE
+        | LANDLOCK_ACCESS_FS_REMOVE_DIR
+        | LANDLOCK_ACCESS_FS_REMOVE_FILE
+        | LANDLOCK_ACCESS_FS_MAKE_DIR
+        | LANDLOCK_ACCESS_FS_MAKE_REG;
+    let handled = write_access
+        | LANDLOCK_ACCESS_FS_MAKE_CHAR
+        | LANDLOCK_ACCESS_FS_MAKE_SOCK
+        | LANDLOCK_ACCESS_FS_MAKE_FIFO
+        | LANDLOCK_ACCESS_FS_MAKE_BLOCK
+        | LANDLOCK_ACCESS_FS_MAKE_SYM;
+
+    let attr = LandlockRulesetAttr {
+        handled_access_fs: handled,
+    };
+    let ruleset_fd = unsafe {
+        libc::syscall(
+            SYS_LANDLOCK_CREATE_RULESET,
+            &raw const attr,
+            std::mem::size_of::<LandlockRulesetAttr>(),
+            0u32,
+        )
+    } as libc::c_int;
+    if ruleset_fd < 0 {
+        let err = std::io::Error::last_os_error();
+        if matches!(err.raw_os_error(), Some(libc::ENOSYS | libc::EOPNOTSUPP)) {
+            return Ok(());
+        }
+        return Err(err);
+    }
+
+    let add_path = |path: &std::path::Path, access: u64| {
+        let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
+            return;
+        };
+        let fd = unsafe { libc::open(c_path.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
+        if fd < 0 {
+            return;
+        }
+        let path_attr = LandlockPathBeneathAttr {
+            allowed_access: access,
+            parent_fd: fd,
+        };
+        unsafe {
+            let _ = libc::syscall(
+                SYS_LANDLOCK_ADD_RULE,
+                ruleset_fd,
+                LANDLOCK_RULE_PATH_BENEATH,
+                &raw const path_attr,
+                0u32,
+            );
+            libc::close(fd);
+        }
+    };
+
+    for ro in [
+        "/usr",
+        "/lib",
+        "/lib64",
+        "/etc/ssl",
+        "/etc/ca-certificates",
+        "/etc/resolv.conf",
+    ] {
+        add_path(std::path::Path::new(ro), read_access);
+    }
+    for rw in writable_dirs {
+        add_path(rw, write_access);
+    }
+
+    let restricted = unsafe { libc::syscall(SYS_LANDLOCK_RESTRICT_SELF, ruleset_fd, 0u32) };
+    unsafe {
+        libc::close(ruleset_fd);
+    }
+    if restricted < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
     Ok(())
 }
 
