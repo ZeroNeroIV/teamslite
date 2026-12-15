@@ -56,7 +56,7 @@ pub trait SessionBrowserRuntime: Send + Sync {
 }
 ```
 
-*(Exact types finalized in T2.1 before WS2 parallel implementation.)*
+*(Exact types implemented in `crates/runtime-host/src/{contract,protocol,policy,launcher,transport}.rs` and `crates/runtime/src/{cookies,dom,layout,js,worker,main}.rs` with `#![forbid(unsafe_code)]`.)*
 
 ---
 

@@ -43,3 +43,16 @@ Note: Upstream `danieldaeschle/rusty-teams` also has historical ADRs in `docs/de
 | T1.3 Secret-handling audit (`zeroize` + `Debug` redaction) | `HeldToken`, `GoogleTokenSet`/`GoogleAccount`, `GoogleOAuth`/`AuthPending`/`TokenBundle`, `McpEndpoint` zeroized & redacted; tests pass | **Done** |
 | T1.4 Complete sign-out wipe | `crates/app/src/sign_out.rs` + `google_oauth_client::delete_secret_blocking` wipes `rusty-teams.google-oauth` & `runtime-profile*` | **Done** |
 | T1.5 Baseline flows on Linux + Windows | Windows verified (3,904+ tests & `--demo`); Linux CI verification pending GitHub push | **In Progress (Windows Done / Linux Pending CI)** |
+
+---
+
+## Gate G2 Checklist (Specialized Runtime Engine — WS2)
+
+| Item | Artifact / Evidence | Status |
+|---|---|---|
+| T2.1 `SessionBrowserRuntime` trait + typed IPC | `crates/runtime-host` (`contract.rs`, `protocol.rs` v1, `MAX_IPC_FRAME_BYTES = 4 MiB`, `RuntimeTransport` -> `session::Transport`) | **Done** |
+| T2.2 Out-of-process worker launcher | `crates/runtime-host/src/launcher.rs` (`RuntimeHost::spawn`, stripped env, `SandboxPolicy::strict_runtime`) | **Done** |
+| T2.3 Cookie jar + dual-enforced origin allowlist | `OriginPolicy` in `runtime-host` + `runtime`, `CookieJar` (`HttpOnly`, `Secure`, domain/path, `msal.cache.encryption`, `zeroize`) | **Done** |
+| T2.4 HTML/DOM/layout subset | `crates/runtime/src/{dom,layout}.rs` (`html5ever` via `scraper`, auth form & layout boxes) | **Done** |
+| T2.5 Minimal JS bindings (`JsEngine`) | `crates/runtime/src/js.rs` (`TeamsJsEngine`: `localStorage`/`sessionStorage`, `document.cookie`, `btoa`/`atob`, redacted `console`) | **Done** |
+| T2.6 Out-of-process E2E & secret isolation | `crates/runtime/tests/ipc_e2e.rs` (`RuntimeHost` + `teamslite-runtime` + `RuntimeTransport`); live Microsoft auth capture pending M2 dogfood | **In Progress (Mock/IPC Done)** |

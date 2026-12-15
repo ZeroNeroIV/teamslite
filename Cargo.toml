@@ -35,6 +35,8 @@ app-state = { path = "crates/app-state" }
 app-ui-kit = { path = "crates/app-ui-kit" }
 agents = { path = "crates/agents" }
 platform = { path = "crates/platform" }
+runtime = { path = "crates/runtime" }
+runtime-host = { path = "crates/runtime-host" }
 session = { path = "crates/session" }
 graph = { path = "crates/graph" }
 store = { path = "crates/store" }

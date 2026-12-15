@@ -1,0 +1,254 @@
+use std::collections::HashMap;
+
+use runtime_host::{
+    HostRequest, InteractiveAuthState, OriginDecision, OriginPolicy, PROTOCOL_VERSION,
+    WorkerResponse,
+};
+use url::Url;
+
+use crate::cookies::CookieJar;
+use crate::dom::DomDocument;
+use crate::js::{JsEngine, TeamsJsEngine};
+
+struct TabState {
+    profile_id: String,
+    url: Url,
+    dom: DomDocument,
+    visible: bool,
+    held: bool,
+}
+
+#[derive(Default)]
+struct ProfileState {
+    cookies: CookieJar,
+    js: TeamsJsEngine,
+}
+
+/// Worker-side state machine enforcing `OriginPolicy` as defense-in-depth
+/// inside the out-of-process `teamslite-runtime` worker.
+#[derive(Default)]
+pub struct RuntimeWorker {
+    policy: OriginPolicy,
+    auth_state: InteractiveAuthState,
+    next_tab_id: u64,
+    profiles: HashMap<String, ProfileState>,
+    tabs: HashMap<u64, TabState>,
+}
+
+impl RuntimeWorker {
+    pub fn new() -> Self {
+        Self {
+            policy: OriginPolicy,
+            auth_state: InteractiveAuthState::default(),
+            next_tab_id: 1,
+            profiles: HashMap::new(),
+            tabs: HashMap::new(),
+        }
+    }
+
+    fn err(code: &str, message: impl Into<String>) -> WorkerResponse {
+        WorkerResponse::Error {
+            code: code.to_owned(),
+            message: message.into(),
+        }
+    }
+
+    fn check_origin(&self, raw: &str) -> Result<Url, WorkerResponse> {
+        let url = Url::parse(raw).map_err(|e| Self::err("invalid_url", e.to_string()))?;
+        if self.policy.check_url(&url, Some(&self.auth_state)) == OriginDecision::Denied {
+            return Err(Self::err(
+                "origin_denied",
+                format!(
+                    "origin denied by worker policy: {}",
+                    url.origin().ascii_serialization()
+                ),
+            ));
+        }
+        Ok(url)
+    }
+
+    /// Loads sanitized HTML into an existing tab (used by tests & auth fixtures).
+    pub fn load_html(&mut self, tab_id: u64, html: &str) -> Result<(), WorkerResponse> {
+        let tab = self
+            .tabs
+            .get_mut(&tab_id)
+            .ok_or_else(|| Self::err("unknown_tab", format!("tab {tab_id} not found")))?;
+        tab.dom = DomDocument::parse(html);
+        Ok(())
+    }
+
+    pub fn handle(&mut self, req: HostRequest) -> (WorkerResponse, bool) {
+        match req {
+            HostRequest::Ping => (
+                WorkerResponse::Pong {
+                    protocol_version: PROTOCOL_VERSION,
+                },
+                false,
+            ),
+            HostRequest::OpenTab {
+                profile_id,
+                origin_url,
+            } => {
+                if let Err(e) = platform::validate_profile_id(&profile_id) {
+                    return (Self::err("invalid_profile", e.to_string()), false);
+                }
+                let url = match self.check_origin(&origin_url) {
+                    Ok(u) => u,
+                    Err(e) => return (e, false),
+                };
+                self.profiles.entry(profile_id.clone()).or_default();
+                let tab_id = self.next_tab_id;
+                self.next_tab_id += 1;
+                self.tabs.insert(
+                    tab_id,
+                    TabState {
+                        profile_id,
+                        url,
+                        dom: DomDocument::default(),
+                        visible: false,
+                        held: false,
+                    },
+                );
+                (WorkerResponse::TabOpened { tab_id }, false)
+            }
+            HostRequest::Navigate { tab_id, url } => {
+                let parsed = match self.check_origin(&url) {
+                    Ok(u) => u,
+                    Err(e) => return (e, false),
+                };
+                let Some(tab) = self.tabs.get_mut(&tab_id) else {
+                    return (
+                        Self::err("unknown_tab", format!("tab {tab_id} not found")),
+                        false,
+                    );
+                };
+                tab.url = parsed.clone();
+                let title = if tab.dom.title.is_empty() {
+                    parsed.host_str().unwrap_or("TeamsLite").to_owned()
+                } else {
+                    tab.dom.title.clone()
+                };
+                (
+                    WorkerResponse::Navigated {
+                        url: parsed.to_string(),
+                        title,
+                    },
+                    false,
+                )
+            }
+            HostRequest::Evaluate { tab_id, script } => {
+                let Some(tab) = self.tabs.get(&tab_id) else {
+                    return (
+                        Self::err("unknown_tab", format!("tab {tab_id} not found")),
+                        false,
+                    );
+                };
+                let profile = self.profiles.entry(tab.profile_id.clone()).or_default();
+                match profile
+                    .js
+                    .evaluate(&script, &tab.url, &tab.dom, &mut profile.cookies)
+                {
+                    Ok(value) => (WorkerResponse::Evaluated { value }, false),
+                    Err(e) => (Self::err("js_error", e.to_string()), false),
+                }
+            }
+            HostRequest::GetCookies { tab_id, origin_url } => {
+                let url = match self.check_origin(&origin_url) {
+                    Ok(u) => u,
+                    Err(e) => return (e, false),
+                };
+                let Some(tab) = self.tabs.get(&tab_id) else {
+                    return (
+                        Self::err("unknown_tab", format!("tab {tab_id} not found")),
+                        false,
+                    );
+                };
+                let profile = self.profiles.entry(tab.profile_id.clone()).or_default();
+                let cookies = profile.cookies.get_for_origin(&url, true);
+                (WorkerResponse::Cookies { cookies }, false)
+            }
+            HostRequest::SetCookies { tab_id, cookies } => {
+                let Some(tab) = self.tabs.get(&tab_id) else {
+                    return (
+                        Self::err("unknown_tab", format!("tab {tab_id} not found")),
+                        false,
+                    );
+                };
+                let profile = self.profiles.entry(tab.profile_id.clone()).or_default();
+                for cookie in cookies {
+                    profile.cookies.set(cookie, Some(&tab.url));
+                }
+                (WorkerResponse::Ok, false)
+            }
+            HostRequest::SetVisible { tab_id, visible } => {
+                let Some(tab) = self.tabs.get_mut(&tab_id) else {
+                    return (
+                        Self::err("unknown_tab", format!("tab {tab_id} not found")),
+                        false,
+                    );
+                };
+                tab.visible = visible;
+                (WorkerResponse::Ok, false)
+            }
+            HostRequest::Hold { tab_id, held } => {
+                let Some(tab) = self.tabs.get_mut(&tab_id) else {
+                    return (
+                        Self::err("unknown_tab", format!("tab {tab_id} not found")),
+                        false,
+                    );
+                };
+                tab.held = held;
+                (WorkerResponse::Ok, false)
+            }
+            HostRequest::WipeProfile { profile_id } => {
+                if let Some(profile) = self.profiles.get_mut(&profile_id) {
+                    profile.cookies.clear();
+                    profile.js.wipe_all();
+                }
+                self.tabs.retain(|_, t| t.profile_id != profile_id);
+                (WorkerResponse::Ok, false)
+            }
+            HostRequest::Shutdown => (WorkerResponse::Ok, true),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_enforces_origin_allowlist_and_wipes_profile() {
+        let mut worker = RuntimeWorker::new();
+        let (resp, _) = worker.handle(HostRequest::OpenTab {
+            profile_id: "work".into(),
+            origin_url: "https://evil.example/".into(),
+        });
+        assert!(matches!(resp, WorkerResponse::Error { code, .. } if code == "origin_denied"));
+
+        let (resp, _) = worker.handle(HostRequest::OpenTab {
+            profile_id: "work".into(),
+            origin_url: "https://teams.cloud.microsoft/".into(),
+        });
+        let WorkerResponse::TabOpened { tab_id } = resp else {
+            panic!("expected TabOpened");
+        };
+
+        let (resp, _) = worker.handle(HostRequest::Evaluate {
+            tab_id,
+            script: r#"localStorage.setItem("k", "v")"#.into(),
+        });
+        assert!(matches!(resp, WorkerResponse::Evaluated { .. }));
+
+        let (resp, _) = worker.handle(HostRequest::WipeProfile {
+            profile_id: "work".into(),
+        });
+        assert!(matches!(resp, WorkerResponse::Ok));
+
+        let (resp, _) = worker.handle(HostRequest::Evaluate {
+            tab_id,
+            script: r#"localStorage.getItem("k")"#.into(),
+        });
+        assert!(matches!(resp, WorkerResponse::Error { code, .. } if code == "unknown_tab"));
+    }
+}

@@ -8189,6 +8189,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fae8ee26b0371a29a77d2b2d6b3ae13aa81def6f9bf1b1b92a32d279a5e709b7"
 
 [[package]]
+name = "runtime"
+version = "0.9.0"
+dependencies = [
+ "base64 0.22.1",
+ "platform",
+ "runtime-host",
+ "scraper",
+ "serde",
+ "serde_json",
+ "session",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "zeroize",
+]
+
+[[package]]
+name = "runtime-host"
+version = "0.9.0"
+dependencies = [
+ "platform",
+ "serde",
+ "serde_json",
+ "session",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "rusqlite"
 version = "0.37.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

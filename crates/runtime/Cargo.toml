@@ -1,0 +1,26 @@
+[package]
+name = "runtime"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "teamslite-runtime"
+path = "src/main.rs"
+
+[dependencies]
+base64.workspace = true
+platform.workspace = true
+runtime-host.workspace = true
+scraper.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+session.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
