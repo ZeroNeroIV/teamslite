@@ -39,18 +39,18 @@ jobs:
     steps:
       - name: Install toolchain prerequisites (${{ matrix.pkg }})
         run: |
-          set -euo pipefail
+          set -eu
           case "${{ matrix.pkg }}" in
             apt)
               apt-get update
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-                ca-certificates curl gcc pkg-config libssl-dev libdbus-1-dev git
+                ca-certificates curl gcc clang mold pkg-config libssl-dev libdbus-1-dev git
               ;;
             dnf)
-              dnf install -y ca-certificates curl gcc pkgconf-pkg-config openssl-devel dbus-devel git
+              dnf install -y ca-certificates curl gcc clang mold pkgconf-pkg-config openssl-devel dbus-devel git
               ;;
             pacman)
-              pacman -Syu --noconfirm --needed base-devel curl openssl dbus pkgconf git ca-certificates
+              pacman -Syu --noconfirm --needed base-devel clang mold curl openssl dbus pkgconf git ca-certificates
               ;;
           esac
 
