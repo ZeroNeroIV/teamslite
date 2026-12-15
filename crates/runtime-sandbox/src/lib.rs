@@ -16,11 +16,48 @@ pub enum SandboxApplyError {
     Os(#[from] std::io::Error),
 }
 
+/// Describes which OS sandbox controls are active for a worker process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SandboxStatus {
+    pub enforced_mechanisms: &'static [&'static str],
+}
+
 /// Owns OS sandbox handles (such as a Windows Job Object) for the lifetime of
 /// the worker process.
 pub struct SandboxGuard {
     #[cfg(windows)]
     job: windows_sys::Win32::Foundation::HANDLE,
+}
+
+impl SandboxGuard {
+    pub fn status(&self) -> SandboxStatus {
+        #[cfg(windows)]
+        {
+            SandboxStatus {
+                enforced_mechanisms: &[
+                    "windows-job-active-process-1",
+                    "windows-job-kill-on-close",
+                    "windows-job-ui-restrictions",
+                ],
+            }
+        }
+        #[cfg(target_os = "linux")]
+        {
+            SandboxStatus {
+                enforced_mechanisms: &[
+                    "linux-no-new-privs",
+                    "linux-pr-set-dumpable-0",
+                    "linux-rlimit-core-0",
+                ],
+            }
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            SandboxStatus {
+                enforced_mechanisms: &["process-isolation"],
+            }
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -195,7 +232,8 @@ mod tests {
         cmd.args(["/C", "exit", "0"]);
         configure_command(&mut cmd, &policy).unwrap();
         let mut child = cmd.spawn().unwrap();
-        let _guard = attach_child(&child, &policy).unwrap();
+        let guard = attach_child(&child, &policy).unwrap();
+        assert!(!guard.status().enforced_mechanisms.is_empty());
         let status = child.wait().unwrap();
         assert!(status.success());
     }

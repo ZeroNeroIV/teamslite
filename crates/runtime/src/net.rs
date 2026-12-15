@@ -1,17 +1,107 @@
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use runtime_host::{InteractiveAuthState, OriginDecision, OriginPolicy};
+use runtime_host::{
+    InteractiveAuthState, OriginDecision, OriginPolicy, PolicyCookie, SameSitePolicy,
+};
 use thiserror::Error;
 use url::Url;
 
+use crate::cookies::CookieJar;
+
+pub const MAX_REDIRECTS: usize = 10;
+pub const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+
 #[derive(Debug, Error)]
 pub enum NetError {
-    #[error("HTTP client build error: {0}")]
+    #[error("HTTP client build/request error: {0}")]
     Client(#[from] reqwest::Error),
     #[error("invalid redirect URL: {0}")]
     InvalidUrl(#[from] url::ParseError),
-    #[error("redirect target denied by origin policy: {0}")]
+    #[error("origin or redirect target denied by policy: {0}")]
     RedirectDenied(String),
+    #[error("too many redirects (>{MAX_REDIRECTS})")]
+    TooManyRedirects,
+    #[error("redirect response missing Location header")]
+    MissingLocation,
+    #[error("HTTP response exceeds {MAX_RESPONSE_BYTES} byte limit")]
+    BodyTooLarge,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HttpResponse {
+    pub final_url: Url,
+    pub status: u16,
+    pub content_type: Option<String>,
+    pub body: Vec<u8>,
+}
+
+/// Parses a `Set-Cookie` header for an HTTPS origin, rejecting any cookie
+/// missing the `Secure` attribute or with an empty name.
+pub fn parse_set_cookie(header: &str, origin: &Url) -> Option<PolicyCookie> {
+    if origin.scheme() != "https" {
+        return None;
+    }
+    let mut parts = header.split(';');
+    let name_val = parts.next()?.trim();
+    let (name, value) = name_val.split_once('=')?;
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let mut domain = origin.host_str()?.to_ascii_lowercase();
+    let mut path = "/".to_owned();
+    let mut secure = false;
+    let mut http_only = false;
+    let mut same_site = SameSitePolicy::Lax;
+    let mut expires_unix = None;
+
+    for attr in parts {
+        let attr = attr.trim();
+        if attr.eq_ignore_ascii_case("secure") {
+            secure = true;
+        } else if attr.eq_ignore_ascii_case("httponly") {
+            http_only = true;
+        } else if let Some((k, v)) = attr.split_once('=') {
+            let k = k.trim();
+            let v = v.trim();
+            if k.eq_ignore_ascii_case("domain") && !v.is_empty() {
+                domain = v.trim_start_matches('.').to_ascii_lowercase();
+            } else if k.eq_ignore_ascii_case("path") && !v.is_empty() {
+                path = v.to_owned();
+            } else if k.eq_ignore_ascii_case("samesite") {
+                if v.eq_ignore_ascii_case("strict") {
+                    same_site = SameSitePolicy::Strict;
+                } else if v.eq_ignore_ascii_case("none") {
+                    same_site = SameSitePolicy::None;
+                } else {
+                    same_site = SameSitePolicy::Lax;
+                }
+            } else if k.eq_ignore_ascii_case("max-age")
+                && let Ok(secs) = v.parse::<i64>()
+            {
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0);
+                expires_unix = Some(now + secs);
+            }
+        }
+    }
+
+    if !secure {
+        return None;
+    }
+
+    Some(PolicyCookie {
+        name: name.to_owned(),
+        value: value.trim().to_owned(),
+        domain,
+        path,
+        secure,
+        http_only,
+        same_site,
+        expires_unix,
+    })
 }
 
 /// Allowlisted `rustls` HTTPS client for `teamslite-runtime` with manual
@@ -31,6 +121,75 @@ impl RuntimeHttpClient {
 
     pub fn inner(&self) -> &reqwest::Client {
         &self.client
+    }
+
+    /// Executes an HTTPS GET, validating `start_url` and every redirect hop
+    /// against `OriginPolicy`, attaching/storing cookies in `cookies`, and
+    /// enforcing `MAX_REDIRECTS` and `MAX_RESPONSE_BYTES`.
+    pub async fn fetch_get_following_policy(
+        &self,
+        start_url: &Url,
+        cookies: &mut CookieJar,
+        policy: &OriginPolicy,
+        auth: &mut InteractiveAuthState,
+    ) -> Result<HttpResponse, NetError> {
+        if policy.check_url(start_url, Some(auth)) == OriginDecision::Denied {
+            return Err(NetError::RedirectDenied(
+                start_url.origin().ascii_serialization(),
+            ));
+        }
+
+        let mut current = start_url.clone();
+        for _ in 0..=MAX_REDIRECTS {
+            let mut req = self.client.get(current.clone());
+            let jar_cookies = cookies.get_for_origin(&current, true);
+            if !jar_cookies.is_empty() {
+                let header_val = jar_cookies
+                    .into_iter()
+                    .map(|c| format!("{}={}", c.name, c.value))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                req = req.header(reqwest::header::COOKIE, header_val);
+            }
+
+            let resp = req.send().await?;
+            for set_cookie in resp.headers().get_all(reqwest::header::SET_COOKIE) {
+                if let Ok(raw) = set_cookie.to_str()
+                    && let Some(parsed) = parse_set_cookie(raw, &current)
+                {
+                    cookies.set(parsed, Some(&current));
+                }
+            }
+
+            let status = resp.status();
+            if status.is_redirection() {
+                let location = resp
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or(NetError::MissingLocation)?;
+                current = validate_redirect_hop(&current, location, policy, auth)?;
+                continue;
+            }
+
+            let content_type = resp
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            let bytes = resp.bytes().await?;
+            if bytes.len() > MAX_RESPONSE_BYTES {
+                return Err(NetError::BodyTooLarge);
+            }
+            return Ok(HttpResponse {
+                final_url: current,
+                status: status.as_u16(),
+                content_type,
+                body: bytes.to_vec(),
+            });
+        }
+
+        Err(NetError::TooManyRedirects)
     }
 }
 
@@ -67,13 +226,11 @@ mod tests {
         let mut auth = InteractiveAuthState::default();
         let ms = Url::parse("https://login.microsoftonline.com/common/oauth2/authorize").unwrap();
 
-        // Allowed Microsoft redirect.
         let teams =
             validate_redirect_hop(&ms, "https://teams.cloud.microsoft/v2/", &policy, &mut auth)
                 .unwrap();
         assert_eq!(teams.host_str(), Some("teams.cloud.microsoft"));
 
-        // Gated federated IdP redirect from login.microsoftonline.com.
         let idp = validate_redirect_hop(
             &ms,
             "https://sso.contoso.example/adfs/ls",
@@ -83,15 +240,47 @@ mod tests {
         .unwrap();
         assert_eq!(idp.host_str(), Some("sso.contoso.example"));
 
-        // HTTP downgrade is always denied.
         assert!(matches!(
             validate_redirect_hop(&ms, "http://teams.cloud.microsoft/", &policy, &mut auth),
             Err(NetError::RedirectDenied(_))
         ));
 
-        // Arbitrary host from non-login origin is denied.
         assert!(matches!(
             validate_redirect_hop(&teams, "https://evil.example/", &policy, &mut auth),
+            Err(NetError::RedirectDenied(_))
+        ));
+    }
+
+    #[test]
+    fn parse_set_cookie_requires_secure_and_parses_attributes() {
+        let origin = Url::parse("https://login.microsoftonline.com/common/login").unwrap();
+        let parsed = parse_set_cookie(
+            "ESTSAUTH=tok123; Domain=.login.microsoftonline.com; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=3600",
+            &origin,
+        )
+        .unwrap();
+        assert_eq!(parsed.name, "ESTSAUTH");
+        assert_eq!(parsed.domain, "login.microsoftonline.com");
+        assert!(parsed.secure);
+        assert!(parsed.http_only);
+        assert_eq!(parsed.same_site, SameSitePolicy::None);
+        assert!(parsed.expires_unix.is_some());
+
+        // Missing Secure attribute is rejected.
+        assert!(parse_set_cookie("ESTSAUTH=tok123; Path=/; HttpOnly", &origin).is_none());
+    }
+
+    #[tokio::test]
+    async fn fetch_rejects_disallowed_start_url_without_network_io() {
+        let client = RuntimeHttpClient::new(Duration::from_secs(5)).unwrap();
+        let mut jar = CookieJar::default();
+        let policy = OriginPolicy;
+        let mut auth = InteractiveAuthState::default();
+        let bad = Url::parse("https://evil.example/").unwrap();
+        assert!(matches!(
+            client
+                .fetch_get_following_policy(&bad, &mut jar, &policy, &mut auth)
+                .await,
             Err(NetError::RedirectDenied(_))
         ));
     }

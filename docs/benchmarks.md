@@ -34,6 +34,9 @@ Measured on Windows x64 (`rustc 1.98.1`, `cargo 1.98.1`, upstream commit `7210e5
 | `cargo test -p app-base -p app-state -p app-call-model -p app-ui-kit -p agents -p mcp -p webview` | **Pass** (`EXIT=0`) | 11m 10s (669.26 s) | **1,795 passed, 0 failed, 0 ignored**. |
 | `cargo build -p app` | **Pass** (`EXIT=0`) | 6m 31s (391.43 s) | Debug binary `target/debug/teams.exe` built cleanly. |
 | `teams.exe --demo` (debug, 5s post-launch) | **Pass** (running) | — | PID `19708`, `183.9 MB` working set / `66.8 MB` private memory. |
+| `scripts/smoke-windows.ps1` (debug `--demo`, 5s) | **Pass** | 5s | `working_set_mb=75.8`, `private_mb=71.9` (<= 250 MB budget). |
+| `scripts/soak-windows.ps1` (debug `--demo`, 20s warmup + 15s) | **Finding** | 35s | `WorkingSet` stayed `136–150 MB` (<= 250 MB), but `PrivateMemorySize64` jumped `133.4 -> 238 MB` (`+104.6 MB` > `50 MB` drift threshold) — tracked for WS3/M6 release-build soak profiling. |
+| `scripts/package-windows.ps1 -Profile debug` | **Pass** | — | `dist/teamslite-0.9.0-windows-x64-portable.zip`, SHA-256 `f080b3635af7378989d24e115075f784c034efab87354712c82b89f72fa4a97c`. |
 
 ### Pending Baselines (to be captured in WS1 / CI)
 - **Linux baseline build, `layout_guard`, and `--demo` RSS/cold-start:** Pending Linux CI runner / VM setup in T1.1.
