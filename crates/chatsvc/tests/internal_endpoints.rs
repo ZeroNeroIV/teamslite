@@ -30,6 +30,10 @@ const ALLOWED_PATHS: &[(&str, &str)] = &[
     ),
     ("browser/", "headless browser page targets"),
     ("webview/", "WebView2 page hosts"),
+    (
+        "runtime-host/",
+        "sandboxed runtime origin allowlist and session transport",
+    ),
     ("app-base/src/task_dialog/sdk.rs", "task dialog host origin"),
     ("core/src/links.rs", "link classification"),
     ("core/src/meeting_join.rs", "meeting join link parsing"),

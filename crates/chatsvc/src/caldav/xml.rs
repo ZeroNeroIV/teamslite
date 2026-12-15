@@ -40,7 +40,7 @@ pub fn parse_multistatus(xml: &str) -> Vec<PropfindResponse> {
                     for attr in e.attributes().flatten() {
                         if local_name(attr.key.as_ref()) == "name"
                             && attr
-                                .unescape_value()
+                                .normalized_value(Default::default())
                                 .map(|v| v.eq_ignore_ascii_case("VEVENT"))
                                 .unwrap_or(false)
                         {
@@ -58,7 +58,7 @@ pub fn parse_multistatus(xml: &str) -> Vec<PropfindResponse> {
                     for attr in e.attributes().flatten() {
                         if local_name(attr.key.as_ref()) == "name"
                             && attr
-                                .unescape_value()
+                                .normalized_value(Default::default())
                                 .map(|v| v.eq_ignore_ascii_case("VEVENT"))
                                 .unwrap_or(false)
                         {
@@ -73,7 +73,15 @@ pub fn parse_multistatus(xml: &str) -> Vec<PropfindResponse> {
                 }
             }
             Ok(Event::Text(t)) => {
-                let text = t.unescape().unwrap_or_default().to_string();
+                let text = t
+                    .decode()
+                    .ok()
+                    .map(|s| {
+                        quick_xml::escape::unescape(&s)
+                            .map(|c| c.into_owned())
+                            .unwrap_or_default()
+                    })
+                    .unwrap_or_default();
                 let leaf = path.last().cloned().unwrap_or_default();
                 if !in_response {
                     continue;
@@ -144,7 +152,15 @@ pub fn parse_calendar_query(xml: &str) -> Vec<(String, Option<String>, String)> 
                 if !in_response {
                     continue;
                 }
-                let text = t.unescape().unwrap_or_default().to_string();
+                let text = t
+                    .decode()
+                    .ok()
+                    .map(|s| {
+                        quick_xml::escape::unescape(&s)
+                            .map(|c| c.into_owned())
+                            .unwrap_or_default()
+                    })
+                    .unwrap_or_default();
                 let leaf = path.last().cloned().unwrap_or_default();
                 match leaf.as_str() {
                     "href" if href.is_empty() => href = text,
