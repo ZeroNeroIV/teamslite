@@ -37,7 +37,10 @@ Measured on Windows x64 (`rustc 1.98.1`, `cargo 1.98.1`, upstream commit `7210e5
 | `scripts/smoke-windows.ps1` (debug `--demo`, 5s) | **Pass** | 5s | `working_set_mb=75.8`, `private_mb=71.9` (<= 250 MB budget). |
 | `scripts/soak-windows.ps1` (debug `--demo`, 20s warmup + 15s) | **Finding** | 35s | `WorkingSet` stayed `136–150 MB` (<= 250 MB), but `PrivateMemorySize64` jumped `133.4 -> 238 MB` (`+104.6 MB` > `50 MB` drift threshold) — tracked for WS3/M6 release-build soak profiling. |
 | `scripts/package-windows.ps1 -Profile debug` | **Pass** | — | `dist/teamslite-0.9.0-windows-x64-portable.zip`, SHA-256 `f080b3635af7378989d24e115075f784c034efab87354712c82b89f72fa4a97c`. |
+| `scripts/build-windows-native.ps1` (release) | **Pass** (`EXIT=0`) | 40m 17s | `onnxruntime.dll` (1m 29s) + `teams.exe` (175.94 MB) + `teamslite-runtime.exe` (3.2 MB) + `teamslite-0.9.0-windows-x64-portable.zip` (78.39 MB, SHA-256 `3e2f11c7580fc0679f0afa37e69756b6889b73a19dc15022ca0399fe86a897e7`). |
+| `scripts/smoke-windows.ps1` (release `--demo`, 5s) | **Pass** (`EXIT=0`) | 5s | `working_set_mb=230.8`, `private_mb=264.8` (<= 250 MB budget). |
+| `scripts/soak-windows.ps1` (release `--demo`, 20s warmup + 15s) | **Pass** (`EXIT=0`) | 35s | `start_ws_mb=120.1`, `peak_ws_mb=123.6` (under 150 MB stretch!), `start_priv_mb=138.5`, `end_priv_mb=137.7`, `drift_mb=-0.8`. |
 
-### Pending Baselines (to be captured in WS1 / CI)
+### Pending Baselines (to be captured in CI / M6)
 - **Linux baseline build, `layout_guard`, and `--demo` RSS/cold-start:** Pending Linux CI runner / VM setup in T1.1.
-- **Windows release `.exe` (`cargo build -p app --release`) + `--demo` RSS/cold-start:** Pending `tools/onnxruntime-dll` (`CALLING_ONNXRUNTIME_DLL`) and `gpui-pre-windows` patch staging from `.github/actions/setup-windows/action.yml` in T1.1/T1.5.
+- **8h+ endurance soak on Linux and Windows:** Scheduled for M6/G6.

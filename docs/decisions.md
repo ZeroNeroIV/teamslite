@@ -64,4 +64,4 @@ Note: Upstream `danieldaeschle/rusty-teams` also has historical ADRs in `docs/de
 | Item | Artifact / Evidence | Status |
 |---|---|---|
 | Property-based security & parser tests | `crates/runtime-host/tests/security_props.rs` (4 `proptest`s), `crates/runtime/tests/runtime_props.rs` (2 `proptest`s) | **Done** |
-| Windows portable packaging & smoke/soak harnesses | `scripts/package-windows.ps1` (verified), `scripts/smoke-windows.ps1` (verified: 75.8 MB WS), `scripts/soak-windows.ps1` (verified: caught +104.6 MB private-commit jump in debug `--demo`) | **Done** |
+| Windows portable packaging & smoke/soak harnesses | `scripts/build-windows-native.ps1` (release build + 78.39 MB portable zip), `scripts/smoke-windows.ps1` (release 230.8 MB WS), `scripts/soak-windows.ps1` (release peak 123.6 MB WS, -0.8 MB drift) | **Done** |
