@@ -9,6 +9,7 @@ use url::Url;
 use crate::cookies::CookieJar;
 use crate::dom::DomDocument;
 use crate::js::{JsEngine, TeamsJsEngine};
+use crate::net::HttpFetcher;
 
 struct TabState {
     profile_id: String,
@@ -30,6 +31,7 @@ struct ProfileState {
 pub struct RuntimeWorker {
     policy: OriginPolicy,
     auth_state: InteractiveAuthState,
+    fetcher: Option<Box<dyn HttpFetcher>>,
     next_tab_id: u64,
     profiles: HashMap<String, ProfileState>,
     tabs: HashMap<u64, TabState>,
@@ -40,10 +42,22 @@ impl RuntimeWorker {
         Self {
             policy: OriginPolicy,
             auth_state: InteractiveAuthState::default(),
+            fetcher: None,
             next_tab_id: 1,
             profiles: HashMap::new(),
             tabs: HashMap::new(),
         }
+    }
+
+    pub fn with_fetcher(fetcher: Box<dyn HttpFetcher>) -> Self {
+        Self {
+            fetcher: Some(fetcher),
+            ..Self::new()
+        }
+    }
+
+    pub fn tab_dom(&self, tab_id: u64) -> Option<&DomDocument> {
+        self.tabs.get(&tab_id).map(|t| &t.dom)
     }
 
     fn err(code: &str, message: impl Into<String>) -> WorkerResponse {
@@ -116,12 +130,44 @@ impl RuntimeWorker {
                     Ok(u) => u,
                     Err(e) => return (e, false),
                 };
-                let Some(tab) = self.tabs.get_mut(&tab_id) else {
+                let Some(profile_id) = self.tabs.get(&tab_id).map(|t| t.profile_id.clone()) else {
                     return (
                         Self::err("unknown_tab", format!("tab {tab_id} not found")),
                         false,
                     );
                 };
+                if let Some(fetcher) = &self.fetcher {
+                    let profile = self.profiles.entry(profile_id).or_default();
+                    match fetcher.fetch_get(
+                        &parsed,
+                        &mut profile.cookies,
+                        &self.policy,
+                        &mut self.auth_state,
+                    ) {
+                        Ok(resp) => {
+                            let tab = self.tabs.get_mut(&tab_id).expect("tab exists");
+                            tab.url = resp.final_url.clone();
+                            let html = String::from_utf8_lossy(&resp.body);
+                            tab.dom = DomDocument::parse(&html);
+                            let title = if tab.dom.title.is_empty() {
+                                tab.url.host_str().unwrap_or("TeamsLite").to_owned()
+                            } else {
+                                tab.dom.title.clone()
+                            };
+                            return (
+                                WorkerResponse::Navigated {
+                                    url: tab.url.to_string(),
+                                    title,
+                                },
+                                false,
+                            );
+                        }
+                        Err(e) => {
+                            return (Self::err("net_error", e.to_string()), false);
+                        }
+                    }
+                }
+                let tab = self.tabs.get_mut(&tab_id).expect("tab exists");
                 tab.url = parsed.clone();
                 let title = if tab.dom.title.is_empty() {
                     parsed.host_str().unwrap_or("TeamsLite").to_owned()

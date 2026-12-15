@@ -18,8 +18,8 @@ Continuous testing from M1 onward, with full non-functional, platform-matrix, an
 Observed in `danieldaeschle/rusty-teams` (`7210e57d`):
 - **Core / Protocol:** `teams-core` (`tests/engine/main.rs` 10-submodule suite + 8 integration files + 61 `#[cfg(test)]` files), `chatsvc` (5 integration files + 90 `#[cfg(test)]`), `graph` (`tests/models.rs` + 12 `#[cfg(test)]`), `store` (3 integration files + 11 `#[cfg(test)]`), `session` (3 integration files + 17 `#[cfg(test)]`), `browser` (`tests/mock_server.rs` + `#[ignore]` `live_chrome.rs` + 13 `#[cfg(test)]`), `calling` (4 integration files + 83 `#[cfg(test)]`), `agents` (2 integration files + 11 `#[cfg(test)]`), `mcp` (`tests/http.rs` + 7 `#[cfg(test)]`).
 - **UI / App:** `app` (`layout_guard.rs` 117 tests, `composer/tests.rs` 111 tests, `shortcuts.rs` 11 tests, `tests/mermaid_child.rs`, 97 `#[cfg(test)]`), `app-base` (65 `#[cfg(test)]`, including `ui_locale` and `theme` WCAG contrast), `app-state` (106 `#[cfg(test)]`), `app-call-model` (37 `#[cfg(test)]`), `app-ui-kit` (11 `#[cfg(test)]`).
-- **Scripts / Packaging:** `scripts/{headless-shot,layout-sweep}.sh`, `scripts/{window-shot,smoke-windows,package-windows}.ps1`, `scripts/{call-e2e,call-echo-e2e,live-matrix}.mjs`, `packaging/linux/{apprun-test,verified-download-test}.sh`, `.github/scripts/test_*.py`.
-- **Property-based & IPC E2E suites:** `crates/runtime-host/tests/security_props.rs` (4 `proptest`s), `crates/runtime/tests/{ipc_e2e,runtime_props}.rs`.
+- **Scripts / Packaging:** `scripts/{headless-shot,layout-sweep,smoke-linux}.sh`, `scripts/{window-shot,smoke-windows,soak-windows,package-windows,build-windows-native}.ps1`, `scripts/{call-e2e,call-echo-e2e,live-matrix}.mjs`, `packaging/linux/{apprun-test,verified-download-test}.sh`, `.github/scripts/test_*.py`.
+- **Property-based & IPC/Auth E2E suites:** `crates/runtime-host/tests/security_props.rs` (4 `proptest`s), `crates/runtime/tests/{ipc_e2e,auth_flow,runtime_props}.rs`.
 - **Gaps to close in WS1–WS6:** Add `cargo-fuzz` + ASAN targets for `teamslite-runtime`, Windows MSIX/NSIS installer tests, and 8–24h soak/leak harnesses.
 
 ---

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use runtime_host::{
@@ -189,6 +190,105 @@ impl RuntimeHttpClient {
             });
         }
 
+        Err(NetError::TooManyRedirects)
+    }
+}
+
+/// Synchronous HTTP fetch abstraction used by `RuntimeWorker` so live `rustls`
+/// and deterministic `MockHttpFetcher` tests share the same policy path.
+pub trait HttpFetcher: Send {
+    fn fetch_get(
+        &self,
+        url: &Url,
+        cookies: &mut CookieJar,
+        policy: &OriginPolicy,
+        auth: &mut InteractiveAuthState,
+    ) -> Result<HttpResponse, NetError>;
+}
+
+#[derive(Debug, Clone)]
+pub enum MockHttpStep {
+    Redirect {
+        location: String,
+        set_cookies: Vec<String>,
+    },
+    Ok {
+        content_type: String,
+        body: Vec<u8>,
+        set_cookies: Vec<String>,
+    },
+}
+
+/// Deterministic in-memory `HttpFetcher` enforcing `OriginPolicy`,
+/// `validate_redirect_hop`, `MAX_REDIRECTS`, `parse_set_cookie`, and `MAX_RESPONSE_BYTES`.
+#[derive(Debug, Default, Clone)]
+pub struct MockHttpFetcher {
+    routes: HashMap<String, MockHttpStep>,
+}
+
+impl MockHttpFetcher {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn insert(&mut self, url: impl Into<String>, step: MockHttpStep) {
+        self.routes.insert(url.into(), step);
+    }
+}
+
+impl HttpFetcher for MockHttpFetcher {
+    fn fetch_get(
+        &self,
+        start_url: &Url,
+        cookies: &mut CookieJar,
+        policy: &OriginPolicy,
+        auth: &mut InteractiveAuthState,
+    ) -> Result<HttpResponse, NetError> {
+        if policy.check_url(start_url, Some(auth)) == OriginDecision::Denied {
+            return Err(NetError::RedirectDenied(
+                start_url.origin().ascii_serialization(),
+            ));
+        }
+
+        let mut current = start_url.clone();
+        for _ in 0..=MAX_REDIRECTS {
+            let step = self.routes.get(current.as_str()).ok_or_else(|| {
+                NetError::RedirectDenied(format!("unmocked route: {}", current.as_str()))
+            })?;
+            match step {
+                MockHttpStep::Redirect {
+                    location,
+                    set_cookies,
+                } => {
+                    for raw in set_cookies {
+                        if let Some(parsed) = parse_set_cookie(raw, &current) {
+                            cookies.set(parsed, Some(&current));
+                        }
+                    }
+                    current = validate_redirect_hop(&current, location, policy, auth)?;
+                }
+                MockHttpStep::Ok {
+                    content_type,
+                    body,
+                    set_cookies,
+                } => {
+                    if body.len() > MAX_RESPONSE_BYTES {
+                        return Err(NetError::BodyTooLarge);
+                    }
+                    for raw in set_cookies {
+                        if let Some(parsed) = parse_set_cookie(raw, &current) {
+                            cookies.set(parsed, Some(&current));
+                        }
+                    }
+                    return Ok(HttpResponse {
+                        final_url: current,
+                        status: 200,
+                        content_type: Some(content_type.clone()),
+                        body: body.clone(),
+                    });
+                }
+            }
+        }
         Err(NetError::TooManyRedirects)
     }
 }

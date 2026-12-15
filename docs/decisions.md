@@ -55,7 +55,7 @@ Note: Upstream `danieldaeschle/rusty-teams` also has historical ADRs in `docs/de
 | T2.3 Cookie jar + dual-enforced origin allowlist | `OriginPolicy` in `runtime-host` + `runtime`, `CookieJar` (`HttpOnly`, `Secure`, domain/path, `msal.cache.encryption`, `zeroize`) | **Done** |
 | T2.4 HTML/DOM/layout subset | `crates/runtime/src/{dom,layout}.rs` (`html5ever` via `scraper`, auth form & layout boxes) | **Done** |
 | T2.5 Minimal JS bindings (`JsEngine`) | `crates/runtime/src/js.rs` (`TeamsJsEngine`: `localStorage`/`sessionStorage`, `document.cookie`, `btoa`/`atob`, redacted `console`) | **Done** |
-| T2.6 Out-of-process E2E & secret isolation | `crates/runtime/tests/ipc_e2e.rs` + `TEAMS_USE_RUNTIME=1` flag wired in `crates/app/src/account_session.rs` (legacy fallback preserved); live Microsoft auth capture pending M2 dogfood | **In Progress (App Flag + Mock/IPC Done)** |
+| T2.6 Out-of-process E2E & secret isolation | `crates/runtime/tests/{ipc_e2e,auth_flow}.rs` + `TEAMS_USE_RUNTIME=1` flag wired in `crates/app/src/account_session.rs` (legacy fallback preserved); live Microsoft auth capture pending M2 dogfood | **In Progress (App Flag + Mock/IPC/AuthFlow Done)** |
 
 ---
 
