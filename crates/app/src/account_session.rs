@@ -23,6 +23,8 @@ const WEBVIEW_FOLDER: &str = "WebView2";
 const PERSONAL_WEBVIEW_FOLDER: &str = "WebView2-personal";
 #[cfg(windows)]
 const DEMO_WEBVIEW_FOLDER: &str = "rusty-teams-demo-WebView2";
+const RUNTIME_PROFILE_FOLDER: &str = "runtime-profile";
+const PERSONAL_RUNTIME_PROFILE_FOLDER: &str = "runtime-profile-personal";
 const STORE_OPEN_ATTEMPTS: u32 = 20;
 const STORE_OPEN_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
 
@@ -215,6 +217,35 @@ impl AccountSession {
         self.events = Some(receiver);
     }
 
+    fn try_teamslite_runtime(&self) -> Option<Arc<dyn session::Transport>> {
+        if !std::env::var_os("TEAMS_USE_RUNTIME").is_some_and(|v| v == "1") {
+            return None;
+        }
+        let (profile_id, folder) = match self.context {
+            TeamsContext::Work => ("work", RUNTIME_PROFILE_FOLDER),
+            TeamsContext::Personal => ("personal", PERSONAL_RUNTIME_PROFILE_FOLDER),
+        };
+        let profile_dir = data_path(&self.account, folder);
+        let worker_bin = std::env::var_os("TEAMS_RUNTIME_BIN")
+            .map(PathBuf::from)
+            .or_else(|| runtime_host::RuntimeHost::default_worker_path().ok())?;
+        match runtime_host::RuntimeHost::spawn(&worker_bin, &profile_dir) {
+            Ok(host) => {
+                app_base::diagnostics::record("session: using sandboxed teamslite-runtime");
+                Some(Arc::new(runtime_host::RuntimeTransport::new(
+                    Arc::new(host),
+                    profile_id,
+                )))
+            }
+            Err(error) => {
+                app_base::diagnostics::record(format!(
+                    "session: teamslite-runtime unavailable, falling back: {error}"
+                ));
+                None
+            }
+        }
+    }
+
     #[cfg(windows)]
     fn transport(
         &mut self,
@@ -222,6 +253,9 @@ impl AccountSession {
         sign_in_title: String,
     ) -> Arc<dyn session::Transport> {
         let Some(endpoint) = arguments.endpoint.as_deref() else {
+            if let Some(runtime) = self.try_teamslite_runtime() {
+                return runtime;
+            }
             let webview_folder = match self.context {
                 TeamsContext::Work => WEBVIEW_FOLDER,
                 TeamsContext::Personal => PERSONAL_WEBVIEW_FOLDER,
@@ -249,6 +283,11 @@ impl AccountSession {
 
     #[cfg(not(windows))]
     fn transport(&self, arguments: &Arguments) -> Arc<dyn session::Transport> {
+        if arguments.endpoint.is_none()
+            && let Some(runtime) = self.try_teamslite_runtime()
+        {
+            return runtime;
+        }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(browser) = &self.browser {
             return browser.start(self.store.clone());
