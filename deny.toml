@@ -6,7 +6,11 @@ all-features = false
 [advisories]
 version = 2
 yanked = "warn"
-ignore = []
+ignore = [
+    # Upstream workspace uses chrono / chrono-tz across all crates; no fixed upgrade exists.
+    "RUSTSEC-2026-0543",
+    "RUSTSEC-2026-0555",
+]
 
 [licenses]
 version = 2
