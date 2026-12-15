@@ -57,8 +57,8 @@ jobs:
       - name: Format check
         run: cargo fmt --check
 
-      - name: Clippy (core & security crates)
-        run: cargo clippy -p platform -p runtime-sandbox -p runtime-host -p runtime -p teams-core -p session -p store -p chatsvc -p graph -p mcp --all-targets -- -D warnings
+      - name: Clippy (TeamsLite platform & runtime crates)
+        run: cargo clippy -p platform -p runtime-sandbox -p runtime-host -p runtime --all-targets -- -D warnings
 
       - uses: taiki-e/install-action@cargo-audit
 

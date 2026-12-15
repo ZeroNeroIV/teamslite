@@ -92,6 +92,8 @@ pub fn configure_command(
     {
         use std::os::unix::process::CommandExt;
         let writable_dirs = policy.writable_dirs.clone();
+        let raw_program = std::path::PathBuf::from(cmd.get_program());
+        let program = std::fs::canonicalize(&raw_program).unwrap_or(raw_program);
         // Safety: `prctl`, `setrlimit`, and Landlock syscalls are invoked in `pre_exec`
         // before exec'ing the untrusted worker binary.
         unsafe {
@@ -109,7 +111,7 @@ pub fn configure_command(
                 if libc::setrlimit(libc::RLIMIT_CORE, &rlim) != 0 {
                     return Err(std::io::Error::last_os_error());
                 }
-                apply_landlock_best_effort(&writable_dirs)?;
+                apply_landlock_best_effort(&writable_dirs, &program)?;
                 Ok(())
             });
         }
@@ -119,7 +121,10 @@ pub fn configure_command(
 }
 
 #[cfg(target_os = "linux")]
-fn apply_landlock_best_effort(writable_dirs: &[std::path::PathBuf]) -> std::io::Result<()> {
+fn apply_landlock_best_effort(
+    writable_dirs: &[std::path::PathBuf],
+    program: &std::path::Path,
+) -> std::io::Result<()> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
 
@@ -215,12 +220,17 @@ fn apply_landlock_best_effort(writable_dirs: &[std::path::PathBuf]) -> std::io::
         "/usr",
         "/lib",
         "/lib64",
+        "/etc/ld.so.cache",
         "/etc/ssl",
         "/etc/ca-certificates",
         "/etc/resolv.conf",
     ] {
         add_path(std::path::Path::new(ro), read_access);
     }
+    add_path(
+        program,
+        LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_READ_FILE,
+    );
     for rw in writable_dirs {
         add_path(rw, write_access);
     }

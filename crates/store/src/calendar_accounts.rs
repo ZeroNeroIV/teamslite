@@ -444,10 +444,10 @@ fn load_with_credentials(
         .unwrap_or_default();
     let previous = serde_json::from_str(&json).unwrap_or(json!({}));
     let metadata = metadata_with_legacy_tokens(&accounts, &previous, &cached);
-    if legacy_tokens_removed(&previous, &metadata) {
-        if write_accounts_metadata(store, &metadata, true).is_err() {
-            log::error!("could not migrate legacy Google calendar metadata");
-        }
+    if legacy_tokens_removed(&previous, &metadata)
+        && write_accounts_metadata(store, &metadata, true).is_err()
+    {
+        log::error!("could not migrate legacy Google calendar metadata");
     }
     accounts
 }
