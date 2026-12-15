@@ -1,0 +1,65 @@
+name: Linux Tier 1 Matrix
+
+on:
+  pull_request:
+    paths:
+      - "crates/platform/**"
+      - "crates/runtime*/**"
+      - ".github/workflows/linux-matrix.yml"
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  distro-runtime:
+    name: ${{ matrix.distro }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: ubuntu-24.04
+            image: ubuntu:24.04
+            pkg: apt
+          - distro: debian-stable
+            image: debian:stable
+            pkg: apt
+          - distro: fedora-latest
+            image: fedora:latest
+            pkg: dnf
+          - distro: archlinux-latest
+            image: archlinux:latest
+            pkg: pacman
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - name: Install toolchain prerequisites (${{ matrix.pkg }})
+        run: |
+          set -euo pipefail
+          case "${{ matrix.pkg }}" in
+            apt)
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+                ca-certificates curl gcc pkg-config libssl-dev libdbus-1-dev git
+              ;;
+            dnf)
+              dnf install -y ca-certificates curl gcc pkgconf-pkg-config openssl-devel dbus-devel git
+              ;;
+            pacman)
+              pacman -Syu --noconfirm --needed base-devel curl openssl dbus pkgconf git ca-certificates
+              ;;
+          esac
+
+      - uses: actions/checkout@v6
+
+      - name: Install Rust stable
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Test platform and runtime crates
+        run: cargo test -p platform -p runtime-sandbox -p runtime-host -p runtime

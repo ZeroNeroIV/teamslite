@@ -64,4 +64,5 @@ Note: Upstream `danieldaeschle/rusty-teams` also has historical ADRs in `docs/de
 | Item | Artifact / Evidence | Status |
 |---|---|---|
 | Property-based security & parser tests | `crates/runtime-host/tests/security_props.rs` (4 `proptest`s), `crates/runtime/tests/runtime_props.rs` (2 `proptest`s) | **Done** |
-| Windows portable packaging & smoke/soak harnesses | `scripts/build-windows-native.ps1` (release build + 78.39 MB portable zip), `scripts/smoke-windows.ps1` (release 230.8 MB WS), `scripts/soak-windows.ps1` (release peak 123.6 MB WS, -0.8 MB drift) | **Done** |
+| Windows portable packaging & smoke/soak harnesses | `scripts/build-windows-native.ps1` (release build + portable zip SHA-256 `f23589dd5a20c484bcf7b4f8e564ae642d60c74f05517e4c3306e6e342a263be`), `scripts/smoke-windows.ps1` (release 230.8 MB WS), `scripts/soak-windows.ps1` (release peak 123.6 MB WS, -0.8 MB drift) | **Done** |
+| Runtime resilience & Tier 1 Linux distro CI matrix | `crates/runtime/tests/resilience.rs` (3 tests: multi-profile isolation, path-traversal rejection, crash/respawn recovery) + `.github/workflows/linux-matrix.yml` (`ubuntu:24.04`, `debian:stable`, `fedora:latest`, `archlinux:latest`) | **Done** (CI run pending GitHub push) |

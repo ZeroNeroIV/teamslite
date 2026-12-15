@@ -38,7 +38,7 @@
 
 | Environment | Purpose |
 |---|---|
-| GitHub Actions `ubuntu-22.04` / `ubuntu-latest` + `debian`/`fedora`/`arch` containers | PR fmt/clippy/nextest/audit/deny, Linux packaging & lint |
+| GitHub Actions `ubuntu-22.04` / `ubuntu-latest` + `linux-matrix.yml` (`ubuntu:24.04`, `debian:stable`, `fedora:latest`, `archlinux:latest` containers) | PR fmt/clippy/nextest/audit/deny, Linux packaging & lint, Tier 1 distro runtime tests |
 | GitHub Actions `windows-latest` (`windows-11-arm` for build) | PR unit/integration/build, Windows packaging |
 | Local/VM Ubuntu 24.04 (Wayland + X11), Fedora, Debian, Arch | Tier 1 install, smoke, E2E, perf, 8h+ soak |
 | Local/VM Windows 11 & Windows 10 21H2+ | Tier 1 install, smoke, E2E, perf, DPI, 8h+ soak |
