@@ -1,0 +1,45 @@
+# TeamsLite Architecture & Gate Decisions (ORCH)
+
+Note: Upstream `danieldaeschle/rusty-teams` also has historical ADRs in `docs/decisions/`. TeamsLite orchestrator decisions and gate signoffs are tracked here.
+
+---
+
+## ADR-0001: Fork-First Rusty Teams + B1 Native Core & Specialized Runtime
+
+- **Status:** Accepted (M0)
+- **Decision:** Fork `danieldaeschle/rusty-teams` (`7210e57d`) preserving full git history. Keep Rusty Teams GPUI UI (`crates/app*`) and native protocol/state crates (`teams-core`, `chatsvc`, `graph`, `store`, `session`). Introduce `teamslite-runtime` + `teamslite-runtime-host` behind a `SessionBrowserRuntime` trait to replace external Chromium/Firefox (`crates/browser`) and Edge WebView2 (`crates/webview`) for captured Microsoft auth/embedded surfaces only. Keep legacy `browser`/`webview` behind a fallback flag until Gate G2.
+- **Rationale:** Preserves mature GPUI UI and Teams protocol logic while eliminating external browser dependencies and narrowing web attack surface to an out-of-process, sandboxed, allowlisted micro-engine.
+
+## ADR-0002: Host Environment & Cross-Platform CI Strategy
+
+- **Status:** Accepted (M0)
+- **Context:** Local development workstation is Windows x64 (`rustc 1.98.1`, no WSL installed); Tier 1 targets include Ubuntu 22.04/24.04, Debian Stable, Fedora latest, Arch Linux, and Windows 10/11 x64.
+- **Decision:** Run Windows native builds/tests locally and use GitHub Actions Linux containers/runners (`ubuntu-22.04`, `debian`, `fedora`, `archlinux`) + `windows-latest` from T1.1 onward so every milestone is verified on both Linux and Windows.
+- **Toolchain gap observed in M0:** `cargo-nextest`, `cargo-audit`, and `cargo-deny` are not yet installed in the local Windows toolchain and `.github/workflows/test.yml` does not yet run `fmt`, `clippy`, `audit`, or `deny`. Closing both is part of T1.1.
+
+---
+
+## Gate G0 Checklist (Fork & Discovery)
+
+| Item | Artifact / Evidence | Status |
+|---|---|---|
+| T0.0 Fork `danieldaeschle/rusty-teams` preserving history (`upstream` remote) | Commit `7210e57d`, `cargo check --workspace` (`EXIT=0`), 1,992 headless tests pass | **Done** |
+| T0.1 UI parity checklist | [`docs/ui-parity.md`](ui-parity.md) | **Done** |
+| T0.2 Sanitized auth/chat/Graph/realtime/calling surface inventory | [`docs/surface-inventory.md`](surface-inventory.md) | **Done** |
+| T0.3 Runtime capability matrix & B1 allowlist/exclusions | [`docs/runtime-matrix.md`](runtime-matrix.md) | **Done** |
+| T0.4 Threat model & security release gates | [`docs/threat-model.md`](threat-model.md) | **Done** |
+| T0.5 Baseline benchmarks & release budgets | [`docs/benchmarks.md`](benchmarks.md) | **Done** |
+| T0.6 Test strategy & platform matrix | [`docs/test-plan.md`](test-plan.md), [`docs/test-matrix.md`](test-matrix.md) | **Done** |
+| **G0 Signoff** | Approve B1 origin allowlist/scope, test plan, and GitHub fork remote (`origin`) | **Approved** (Windows baseline: 3,904 tests passed across headless + `layout_guard` + remaining crates; `teams.exe --demo` verified live at 183.9 MB working set / 66.8 MB private memory) |
+
+---
+
+## Gate G1 Checklist (Cross-Platform Foundation — WS1)
+
+| Item | Artifact / Evidence | Status |
+|---|---|---|
+| T1.1 CI lint & security gates | `deny.toml` + `.github/workflows/test.yml` (`lint-and-security`: `fmt`, `clippy`, `audit`, `deny`) | **Done** (CI run pending GitHub push) |
+| T1.2 Cross-platform `platform` crate | `crates/platform` (`#![forbid(unsafe_code)]`: `AppPaths`, `SecretStore`, `SandboxPolicy`, `PlatformCapabilities`) — 6 unit tests pass | **Done** |
+| T1.3 Secret-handling audit (`zeroize` + `Debug` redaction) | `HeldToken`, `GoogleTokenSet`/`GoogleAccount`, `GoogleOAuth`/`AuthPending`/`TokenBundle`, `McpEndpoint` zeroized & redacted; tests pass | **Done** |
+| T1.4 Complete sign-out wipe | `crates/app/src/sign_out.rs` + `google_oauth_client::delete_secret_blocking` wipes `rusty-teams.google-oauth` & `runtime-profile*` | **Done** |
+| T1.5 Baseline flows on Linux + Windows | Windows verified (3,904+ tests & `--demo`); Linux CI verification pending GitHub push | **In Progress (Windows Done / Linux Pending CI)** |

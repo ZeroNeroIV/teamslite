@@ -11,6 +11,14 @@ docs/design/islands/*
 !docs/decisions/**
 !docs/agent-actions.md
 !docs/build-windows.md
+!docs/benchmarks.md
+!docs/decisions.md
+!docs/runtime-matrix.md
+!docs/surface-inventory.md
+!docs/test-matrix.md
+!docs/test-plan.md
+!docs/threat-model.md
+!docs/ui-parity.md
 !docs/research/
 docs/research/*
 !docs/research/internal-endpoints.md
