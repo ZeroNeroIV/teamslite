@@ -1,6 +1,6 @@
 [workspace]
 members = ["crates/*"]
-exclude = ["spikes/*", "vendor"]
+exclude = ["spikes/*", "vendor", "fuzz"]
 resolver = "2"
 
 [workspace.package]
@@ -37,6 +37,7 @@ agents = { path = "crates/agents" }
 platform = { path = "crates/platform" }
 runtime = { path = "crates/runtime" }
 runtime-host = { path = "crates/runtime-host" }
+runtime-sandbox = { path = "crates/runtime-sandbox" }
 session = { path = "crates/session" }
 graph = { path = "crates/graph" }
 store = { path = "crates/store" }

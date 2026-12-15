@@ -1,0 +1,34 @@
+[package]
+name = "teamslite-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+runtime = { path = "../crates/runtime" }
+runtime-host = { path = "../crates/runtime-host" }
+
+[[bin]]
+name = "ipc_frame"
+path = "fuzz_targets/ipc_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "origin_policy"
+path = "fuzz_targets/origin_policy.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "html_dom"
+path = "fuzz_targets/html_dom.rs"
+test = false
+doc = false
+bench = false

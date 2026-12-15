@@ -13,6 +13,7 @@ use crate::protocol::{
 };
 
 struct WorkerIo {
+    _sandbox: runtime_sandbox::SandboxGuard,
     child: Child,
     stdin: BufWriter<ChildStdin>,
     stdout: BufReader<ChildStdout>,
@@ -58,7 +59,13 @@ impl RuntimeHost {
             }
         }
 
+        if let Some(err) = runtime_sandbox::configure_command(&mut cmd, &sandbox).err() {
+            return Err(std::io::Error::other(err.to_string()).into());
+        }
+
         let mut child = cmd.spawn()?;
+        let sandbox_guard = runtime_sandbox::attach_child(&child, &sandbox)
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
         let stdin = child
             .stdin
             .take()
@@ -72,6 +79,7 @@ impl RuntimeHost {
             policy: OriginPolicy,
             auth_state: Mutex::new(InteractiveAuthState::default()),
             io: Mutex::new(WorkerIo {
+                _sandbox: sandbox_guard,
                 child,
                 stdin: BufWriter::new(stdin),
                 stdout: BufReader::new(stdout),

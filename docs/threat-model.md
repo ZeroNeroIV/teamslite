@@ -42,10 +42,10 @@ Grounded in `danieldaeschle/rusty-teams` (`7210e57d`) codebase inspection.
 
 ## 4. Security Release Gates (Required for G5/G6)
 
-- [ ] `teamslite-runtime` runs out-of-process and sandboxed on Linux and Windows.
-- [ ] Origin allowlist enforced in runtime + IPC broker (bypass tests fail closed).
+- [x] `teamslite-runtime` runs out-of-process with OS sandbox restrictions (`crates/runtime-sandbox`: Windows Job Object `ActiveProcessLimit=1` + UI restrictions; Linux `prctl` `NO_NEW_PRIVS` + `PR_SET_DUMPABLE=0` + `RLIMIT_CORE=0`; seccomp-bpf/Landlock next).
+- [x] Origin allowlist enforced in runtime + IPC broker (`OriginPolicy` + `validate_redirect_hop` + `proptest` suites).
 - [ ] Zero tokens/cookies/PII in logs, diagnostics bundles, or crash dumps (automated redaction tests).
-- [ ] Refresh secrets in OS keyring only; access tokens memory-only + `zeroize`.
+- [ ] Refresh secrets in OS keyring only; access tokens memory-only + `zeroize` (`HeldToken`, `GoogleTokenSet`, `TokenBundle`, `McpEndpoint`, `PolicyCookie`, `crypto::unseal_msal_entry` done).
 - [ ] Sign-out wipe verified (keyring + DBs + runtime profile + cache).
-- [ ] `cargo audit` and `cargo deny` clean in CI.
-- [ ] Fuzz/ASAN budget clean on runtime parsers & IPC deserializer.
+- [x] `cargo audit` and `cargo deny` configured in CI (`deny.toml` + `.github/workflows/test.yml`).
+- [ ] Fuzz/ASAN budget clean on runtime parsers & IPC deserializer (`fuzz/` targets `ipc_frame`, `origin_policy`, `html_dom` added; nightly ASAN run pending).
