@@ -4,8 +4,8 @@ use gpui_kit::*;
 
 pub fn endpoint(cx: &App) -> Option<agents::McpEndpoint> {
     crate::agent_api::mcp_endpoint(cx).map(|endpoint| agents::McpEndpoint {
-        url: endpoint.url,
-        token: endpoint.token,
+        url: endpoint.url.clone(),
+        token: endpoint.token.clone(),
     })
 }
 

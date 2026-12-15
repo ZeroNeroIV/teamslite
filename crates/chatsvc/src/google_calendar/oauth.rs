@@ -13,13 +13,36 @@ const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const SCOPES: &str =
     "https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/userinfo.email";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct GoogleOAuth {
     pub client_id: String,
     pub client_secret: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl std::fmt::Debug for GoogleOAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GoogleOAuth")
+            .field("client_id", &self.client_id)
+            .field(
+                "client_secret",
+                if self.client_secret.is_empty() {
+                    &"<empty>"
+                } else {
+                    &"[REDACTED]"
+                },
+            )
+            .finish()
+    }
+}
+
+impl Drop for GoogleOAuth {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.client_secret.zeroize();
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub struct AuthPending {
     pub authorize_url: String,
     pub redirect_uri: String,
@@ -27,7 +50,26 @@ pub struct AuthPending {
     pub code_verifier: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+impl std::fmt::Debug for AuthPending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthPending")
+            .field("authorize_url", &self.authorize_url)
+            .field("redirect_uri", &self.redirect_uri)
+            .field("state", &"[REDACTED]")
+            .field("code_verifier", &"[REDACTED]")
+            .finish()
+    }
+}
+
+impl Drop for AuthPending {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.state.zeroize();
+        self.code_verifier.zeroize();
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct TokenBundle {
     pub access_token: String,
     #[serde(default)]
@@ -36,6 +78,32 @@ pub struct TokenBundle {
     pub expires_in: i64,
     #[serde(default)]
     pub token_type: String,
+}
+
+impl std::fmt::Debug for TokenBundle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TokenBundle")
+            .field("access_token", &"[REDACTED]")
+            .field(
+                "refresh_token",
+                if self.refresh_token.is_empty() {
+                    &"<empty>"
+                } else {
+                    &"[REDACTED]"
+                },
+            )
+            .field("expires_in", &self.expires_in)
+            .field("token_type", &self.token_type)
+            .finish()
+    }
+}
+
+impl Drop for TokenBundle {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.access_token.zeroize();
+        self.refresh_token.zeroize();
+    }
 }
 
 /// Runtime env wins; otherwise the value baked in at compile time (`option_env!`).
@@ -312,5 +380,30 @@ mod tests {
         .unwrap();
         assert_eq!(oauth.client_id, "compile-id");
         assert_eq!(oauth.client_secret, "compile-secret");
+    }
+
+    #[test]
+    fn debug_redacts_oauth_secrets() {
+        let oauth = GoogleOAuth {
+            client_id: "id-123".into(),
+            client_secret: "secret-456".into(),
+        };
+        let pending = AuthPending {
+            authorize_url: "https://accounts.google.com/o/oauth2/v2/auth".into(),
+            redirect_uri: "http://127.0.0.1:1234/cb".into(),
+            state: "state-xyz".into(),
+            code_verifier: "verifier-uvw".into(),
+        };
+        let bundle = TokenBundle {
+            access_token: "ya29.tok".into(),
+            refresh_token: "1//ref".into(),
+            expires_in: 3600,
+            token_type: "Bearer".into(),
+        };
+        assert!(!format!("{oauth:?}").contains("secret-456"));
+        assert!(!format!("{pending:?}").contains("state-xyz"));
+        assert!(!format!("{pending:?}").contains("verifier-uvw"));
+        assert!(!format!("{bundle:?}").contains("ya29.tok"));
+        assert!(!format!("{bundle:?}").contains("1//ref"));
     }
 }

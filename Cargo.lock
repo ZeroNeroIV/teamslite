@@ -1436,6 +1436,7 @@ dependencies = [
  "tokio-tungstenite",
  "url",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -5726,6 +5727,7 @@ dependencies = [
  "tokio-util",
  "toml_edit 0.22.27",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -7163,6 +7165,18 @@ name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
+
+[[package]]
+name = "platform"
+version = "0.9.0"
+dependencies = [
+ "directories",
+ "keyring",
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "zeroize",
+]
 
 [[package]]
 name = "png"
@@ -8832,6 +8846,7 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "url",
+ "zeroize",
 ]
 
 [[package]]
@@ -9102,6 +9117,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "zeroize",
 ]
 
 [[package]]

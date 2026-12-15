@@ -22,13 +22,15 @@ use crate::app_state::AppState;
 const MARKER_FILE: &str = "sign-out-pending";
 /// Account files and folders in the data folder, besides the cache databases. Both contexts are
 /// covered: a personal sign-in keeps its images and its `account-context.json` too.
-const ACCOUNT_ENTRIES: [&str; 6] = [
+const ACCOUNT_ENTRIES: [&str; 8] = [
     app_base::orgs::ORGS_FILE,
     app_base::account_context::CONTEXT_FILE,
     app_base::account_context::OS_SSO_REFUSED_FILE,
     "images",
     "images-personal",
     "banners",
+    "runtime-profile",
+    "runtime-profile-personal",
 ];
 /// The WebView2 profiles of both contexts, in the data folder (Windows has no managed
 /// Chromium profile). Must match `WEBVIEW_FOLDER` in `crates/app/src/main.rs`.
@@ -202,8 +204,6 @@ fn attempts(marker_text: &str) -> u32 {
 /// Removes the session and the account's files of both contexts. Returns what could not be
 /// removed.
 fn remove_account(account: &Account, data_dir: &Path) -> Vec<String> {
-    #[cfg(windows)]
-    let _ = account;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         let running = stop_sign_in_browsers(account);
@@ -216,7 +216,7 @@ fn remove_account(account: &Account, data_dir: &Path) -> Vec<String> {
                 .collect();
         }
     }
-    remove_calendar_credentials(&account_paths(data_dir));
+    remove_calendar_credentials(account, &account_paths(data_dir));
     // Listed after the caches were read: opening one may have left its journal files.
     let mut targets = account_paths(data_dir);
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -259,7 +259,7 @@ fn cache_suffix(name: &str) -> Option<&str> {
 }
 
 /// Calendar credentials sit in the OS keyring, outside the files, for every org.
-fn remove_calendar_credentials(targets: &[PathBuf]) {
+fn remove_calendar_credentials(teams_account: &Account, targets: &[PathBuf]) {
     let accounts: Vec<store::CalendarAccounts> = targets
         .iter()
         .filter(|path| {
@@ -272,11 +272,14 @@ fn remove_calendar_credentials(targets: &[PathBuf]) {
         .filter_map(|store| store.meta(store::CALENDAR_ACCOUNTS_KEY).ok().flatten())
         .filter_map(|json| store::CalendarAccounts::from_json(&json).ok())
         .collect();
-    if accounts.is_empty() {
-        return;
-    }
+    let teams_account = teams_account.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        if let Err(error) = crate::google_oauth_client::delete_secret_blocking(&teams_account) {
+            app_base::diagnostics::record(format!(
+                "sign-out: Google OAuth client secret not removed: {error}"
+            ));
+        }
         for accounts in accounts {
             for account in accounts.caldav_accounts {
                 if let Err(error) = crate::caldav_credentials::delete_password(&account.id) {
@@ -546,6 +549,12 @@ mod tests {
         remove(&file).unwrap();
         remove(&root.path().join("missing")).unwrap();
         assert!(!folder.exists() && !file.exists());
+    }
+
+    #[test]
+    fn runtime_profiles_are_included_in_account_entries() {
+        assert!(is_account_entry("runtime-profile"));
+        assert!(is_account_entry("runtime-profile-personal"));
     }
 
     #[cfg(unix)]

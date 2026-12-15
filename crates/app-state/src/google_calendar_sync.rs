@@ -181,11 +181,11 @@ async fn ensure_access_token(
         match refresh_access_token(oauth, &account.tokens.refresh_token).await {
             Ok(bundle) => {
                 account.tokens = GoogleTokenSet {
-                    access_token: bundle.access_token,
+                    access_token: bundle.access_token.clone(),
                     refresh_token: if bundle.refresh_token.is_empty() {
                         account.tokens.refresh_token.clone()
                     } else {
-                        bundle.refresh_token
+                        bundle.refresh_token.clone()
                     },
                     expires_at: now + bundle.expires_in.max(60),
                 };
@@ -233,7 +233,10 @@ pub fn localize_error(message: &str) -> String {
     } else {
         detail.to_owned()
     };
-    app_base::ui_locale::tr_with("state.calendar.google_refresh_failed", &[("error", &detail)])
+    app_base::ui_locale::tr_with(
+        "state.calendar.google_refresh_failed",
+        &[("error", &detail)],
+    )
 }
 
 #[cfg(test)]

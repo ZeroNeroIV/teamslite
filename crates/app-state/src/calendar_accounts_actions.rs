@@ -427,8 +427,8 @@ async fn finish_google_connect(
         email: email.clone(),
         calendars,
         tokens: GoogleTokenSet {
-            access_token: bundle.access_token,
-            refresh_token: bundle.refresh_token,
+            access_token: bundle.access_token.clone(),
+            refresh_token: bundle.refresh_token.clone(),
             expires_at: Utc::now().timestamp() + bundle.expires_in.max(60),
         },
     };

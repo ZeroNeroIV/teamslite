@@ -33,6 +33,43 @@ jobs:
       - name: Tests
         run: cd .github/scripts && python3 -m unittest -v
 
+  lint-and-security:
+    name: Lint & Security (fmt, clippy, audit, deny)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CC: clang-21
+      CXX: clang++-21
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang-21
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup-linux
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: lint-and-security
+
+      - name: Format check
+        run: cargo fmt --check
+
+      - name: Clippy (core & security crates)
+        run: cargo clippy -p platform -p teams-core -p session -p store -p chatsvc -p graph -p mcp --all-targets -- -D warnings
+
+      - uses: taiki-e/install-action@cargo-audit
+
+      - name: Cargo audit
+        run: cargo audit
+
+      - uses: taiki-e/install-action@cargo-deny
+
+      - name: Cargo deny
+        run: cargo deny check advisories bans sources
+
   linux:
     name: Linux
     runs-on: ubuntu-latest

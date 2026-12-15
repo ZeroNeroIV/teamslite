@@ -26,8 +26,48 @@ pub use source::{
     ReactionInfo, SourceError, SourceFuture, TeamsSource, Transcript, TranscriptTurn,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct McpEndpoint {
     pub url: String,
     pub token: String,
+}
+
+impl std::fmt::Debug for McpEndpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("McpEndpoint")
+            .field("url", &self.url)
+            .field(
+                "token",
+                if self.token.is_empty() {
+                    &"<empty>"
+                } else {
+                    &"[REDACTED]"
+                },
+            )
+            .finish()
+    }
+}
+
+impl Drop for McpEndpoint {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.token.zeroize();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_redacts_mcp_endpoint_token() {
+        let endpoint = McpEndpoint {
+            url: "http://127.0.0.1:4242/mcp".into(),
+            token: "hex-secret-token".into(),
+        };
+        let dbg = format!("{endpoint:?}");
+        assert!(dbg.contains("127.0.0.1:4242"));
+        assert!(dbg.contains("[REDACTED]"));
+        assert!(!dbg.contains("hex-secret-token"));
+    }
 }

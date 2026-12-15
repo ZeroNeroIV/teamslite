@@ -36,7 +36,7 @@ impl TokenKey {
 
 struct HeldToken {
     app: App,
-    token: String,
+    token: zeroize::Zeroizing<String>,
     usable_until: Instant,
     fetched_at: Instant,
     /// Came from a refresh-token grant, not from the app's own token cache.
@@ -86,7 +86,8 @@ impl NativeHttp {
         let tokens = self.tokens.lock().expect("token lock");
         let held = tokens.get(&TokenKey::of(scope))?;
         let fresh = fresh_since.is_none_or(|since| held.forced && held.fetched_at >= since);
-        (fresh && Instant::now() < held.usable_until).then(|| (held.app, held.token.clone()))
+        (fresh && Instant::now() < held.usable_until)
+            .then(|| (held.app, held.token.as_str().to_owned()))
     }
 
     fn keep(&self, scope: &Scope, app: App, token: &str, margin: Duration, forced: bool) {
@@ -97,7 +98,7 @@ impl NativeHttp {
             TokenKey::of(scope),
             HeldToken {
                 app,
-                token: token.to_owned(),
+                token: zeroize::Zeroizing::new(token.to_owned()),
                 usable_until,
                 fetched_at: Instant::now(),
                 forced,
@@ -521,5 +522,17 @@ mod tests {
         let spliced = Request::with_body(Method::Post, "https://x.example/", json!({"t": "@@t@@"}))
             .with_body_token("https://r", "s", "@@t@@");
         assert!(!eligible(&spliced));
+    }
+
+    #[test]
+    fn held_token_uses_zeroizing_storage() {
+        let held = HeldToken {
+            app: App::Teams,
+            token: zeroize::Zeroizing::new("secret-bearer".to_owned()),
+            usable_until: Instant::now() + Duration::from_secs(60),
+            fetched_at: Instant::now(),
+            forced: false,
+        };
+        assert_eq!(held.token.as_str(), "secret-bearer");
     }
 }

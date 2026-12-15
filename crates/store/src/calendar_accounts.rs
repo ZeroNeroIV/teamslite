@@ -79,7 +79,7 @@ fn default_true() -> bool {
     true
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct GoogleTokenSet {
     #[serde(default)]
     pub access_token: String,
@@ -90,7 +90,39 @@ pub struct GoogleTokenSet {
     pub expires_at: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+impl std::fmt::Debug for GoogleTokenSet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GoogleTokenSet")
+            .field(
+                "access_token",
+                if self.access_token.is_empty() {
+                    &"<empty>"
+                } else {
+                    &"[REDACTED]"
+                },
+            )
+            .field(
+                "refresh_token",
+                if self.refresh_token.is_empty() {
+                    &"<empty>"
+                } else {
+                    &"[REDACTED]"
+                },
+            )
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
+}
+
+impl Drop for GoogleTokenSet {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.access_token.zeroize();
+        self.refresh_token.zeroize();
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GoogleAccount {
     pub id: String,
     #[serde(default)]
@@ -100,6 +132,17 @@ pub struct GoogleAccount {
     // Deserialize legacy plaintext credentials, but never write them back to SQLite.
     #[serde(default, skip_serializing)]
     pub tokens: GoogleTokenSet,
+}
+
+impl std::fmt::Debug for GoogleAccount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GoogleAccount")
+            .field("id", &self.id)
+            .field("email", &self.email)
+            .field("calendars", &self.calendars)
+            .field("tokens", &self.tokens)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1114,7 +1157,8 @@ mod tests {
             calendars: Vec::new(),
             tokens: GoogleTokenSet {
                 access_token: "new".into(),
-                ..GoogleTokenSet::default()
+                refresh_token: String::new(),
+                expires_at: 0,
             },
         });
         assert_eq!(accounts.google_accounts.len(), 1);
@@ -1176,5 +1220,27 @@ mod tests {
         assert!(!merged.outlook_selected);
         assert!(!merged.google_accounts[0].calendars[0].selected);
         assert_eq!(merged.google_accounts[0].tokens.access_token, "fresh");
+    }
+
+    #[test]
+    fn debug_redacts_google_tokens() {
+        let tokens = GoogleTokenSet {
+            access_token: "ya29.secret-access".into(),
+            refresh_token: "1//secret-refresh".into(),
+            expires_at: 1_700_000_000,
+        };
+        let account = GoogleAccount {
+            id: "g1".into(),
+            email: "me@example.com".into(),
+            calendars: Vec::new(),
+            tokens: tokens.clone(),
+        };
+        let tok_dbg = format!("{tokens:?}");
+        let acct_dbg = format!("{account:?}");
+        assert!(!tok_dbg.contains("ya29.secret-access"));
+        assert!(!tok_dbg.contains("1//secret-refresh"));
+        assert!(!acct_dbg.contains("ya29.secret-access"));
+        assert!(!acct_dbg.contains("1//secret-refresh"));
+        assert!(tok_dbg.contains("[REDACTED]"));
     }
 }

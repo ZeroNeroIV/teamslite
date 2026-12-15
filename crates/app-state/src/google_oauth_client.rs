@@ -130,6 +130,17 @@ async fn delete_secret(teams_account: &Account) -> Result<(), GoogleClientSaveEr
     .await
 }
 
+/// Synchronously removes the saved Google OAuth client secret from the OS keyring.
+pub fn delete_secret_blocking(teams_account: &Account) -> Result<(), String> {
+    let name = teams_account.scoped(ACCOUNT).into_owned();
+    let _turn = store::keyring_lock();
+    let entry = keyring::Entry::new(SERVICE, &name).map_err(|e| e.to_string())?;
+    match entry.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 async fn spawn_blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, GoogleClientSaveError> + Send + 'static,
 ) -> Result<T, GoogleClientSaveError> {
