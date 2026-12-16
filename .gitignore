@@ -25,3 +25,4 @@ docs/research/*
 dist/
 result
 .DS_Store
+__pycache__/
