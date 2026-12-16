@@ -280,6 +280,21 @@ fn remove_calendar_credentials(teams_account: &Account, targets: &[PathBuf]) {
                 "sign-out: Google OAuth client secret not removed: {error}"
             ));
         }
+        let runtime_keyring = ::platform::OsKeyringStore;
+        for profile in ["work", "personal"] {
+            match ::platform::SecretStore::delete(
+                &runtime_keyring,
+                runtime_host::RUNTIME_OAUTH_SERVICE,
+                profile,
+            ) {
+                Ok(()) | Err(::platform::SecretStoreError::NotFound) => {}
+                Err(error) => {
+                    app_base::diagnostics::record(format!(
+                        "sign-out: runtime OAuth secret ({profile}) not removed: {error}"
+                    ));
+                }
+            }
+        }
         for accounts in accounts {
             for account in accounts.caldav_accounts {
                 if let Err(error) = crate::caldav_credentials::delete_password(&account.id) {

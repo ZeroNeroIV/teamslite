@@ -58,6 +58,10 @@ pub struct SessionEvents {
     guest: bool,
 }
 
+fn use_teamslite_runtime(arguments: &Arguments) -> bool {
+    arguments.use_runtime || std::env::var_os("TEAMS_USE_RUNTIME").is_some_and(|v| v == "1")
+}
+
 impl AccountSession {
     /// Reads the account's context and orgs and opens its cache. Nothing connects yet.
     pub fn open(account: Account, arguments: &Arguments) -> AccountSession {
@@ -184,7 +188,7 @@ impl AccountSession {
         }
         let (ui_events, receiver) = mpsc::unbounded_channel();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if arguments.endpoint.is_none() {
+        if arguments.endpoint.is_none() && !use_teamslite_runtime(arguments) {
             let stale_guest_logins = match &self.start_org {
                 Some(_) => Vec::new(),
                 None => self
@@ -204,9 +208,9 @@ impl AccountSession {
             ));
         }
         #[cfg(windows)]
-        let transport = self.transport(arguments, sign_in_title);
+        let transport = self.transport(arguments, sign_in_title, ui_events.clone());
         #[cfg(not(windows))]
-        let transport = self.transport(arguments);
+        let transport = self.transport(arguments, ui_events.clone());
         let mut backend_events = backend::start_with_context(
             self.account.clone(),
             self.store.clone(),
@@ -226,24 +230,72 @@ impl AccountSession {
         self.events = Some(receiver);
     }
 
-    fn try_teamslite_runtime(&self) -> Option<Arc<dyn session::Transport>> {
-        if !std::env::var_os("TEAMS_USE_RUNTIME").is_some_and(|v| v == "1") {
+    fn try_teamslite_runtime(
+        &self,
+        arguments: &Arguments,
+        ui_events: mpsc::UnboundedSender<BackendEvent>,
+    ) -> Option<Arc<dyn session::Transport>> {
+        if !use_teamslite_runtime(arguments) {
             return None;
         }
         let (profile_id, folder) = match self.context {
             TeamsContext::Work => ("work", RUNTIME_PROFILE_FOLDER),
             TeamsContext::Personal => ("personal", PERSONAL_RUNTIME_PROFILE_FOLDER),
         };
+        let authority = match self.context {
+            TeamsContext::Work => "organizations",
+            TeamsContext::Personal => "consumers",
+        };
         let profile_dir = data_path(&self.account, folder);
         let worker_bin = std::env::var_os("TEAMS_RUNTIME_BIN")
             .map(PathBuf::from)
             .or_else(|| runtime_host::RuntimeHost::default_worker_path().ok())?;
-        match runtime_host::RuntimeHost::spawn(&worker_bin, &profile_dir) {
+        match runtime_host::RuntimeHost::spawn_with_live_net(&worker_bin, &profile_dir, true) {
             Ok(host) => {
                 app_base::diagnostics::record("session: using sandboxed teamslite-runtime");
-                Some(Arc::new(runtime_host::RuntimeTransport::new(
+                let secret_store: Arc<dyn ::platform::SecretStore> =
+                    Arc::new(::platform::OsKeyringStore);
+                let on_auth: runtime_host::AuthStatusCallback = Arc::new(
+                    move |status| match status {
+                        runtime_host::RuntimeAuthStatus::AwaitingDeviceCode {
+                            user_code,
+                            verification_uri,
+                            message,
+                        } => {
+                            app_base::diagnostics::record(format!(
+                                "runtime_auth: open {verification_uri} and enter code {user_code}"
+                            ));
+                            eprintln!(
+                                "\n[Teamslite] Sign in at {verification_uri} with code: {user_code}\n{message}\n"
+                            );
+                            let _ = ui_events.send(BackendEvent::BrowserSignIn(
+                                crate::browser_sign_in::BrowserSignInState::AwaitingSignIn,
+                            ));
+                            let _ = ui_events.send(BackendEvent::SignInHost(Some(format!(
+                                "{verification_uri} (code: {user_code})"
+                            ))));
+                        }
+                        runtime_host::RuntimeAuthStatus::SignedIn => {
+                            let _ = ui_events.send(BackendEvent::SignInHost(None));
+                            let _ = ui_events.send(BackendEvent::BrowserSignIn(
+                                crate::browser_sign_in::BrowserSignInState::Idle,
+                            ));
+                        }
+                        runtime_host::RuntimeAuthStatus::Failed(reason) => {
+                            app_base::diagnostics::record(format!("runtime_auth failed: {reason}"));
+                            let _ = ui_events.send(BackendEvent::SignInHost(None));
+                            let _ = ui_events.send(BackendEvent::BrowserSignIn(
+                                crate::browser_sign_in::BrowserSignInState::Failed(reason),
+                            ));
+                        }
+                    },
+                );
+                Some(Arc::new(runtime_host::RuntimeTransport::new_with_oauth(
                     Arc::new(host),
                     profile_id,
+                    authority,
+                    Some(secret_store),
+                    Some(on_auth),
                 )))
             }
             Err(error) => {
@@ -260,9 +312,10 @@ impl AccountSession {
         &mut self,
         arguments: &Arguments,
         sign_in_title: String,
+        ui_events: mpsc::UnboundedSender<BackendEvent>,
     ) -> Arc<dyn session::Transport> {
         let Some(endpoint) = arguments.endpoint.as_deref() else {
-            if let Some(runtime) = self.try_teamslite_runtime() {
+            if let Some(runtime) = self.try_teamslite_runtime(arguments, ui_events) {
                 return runtime;
             }
             let webview_folder = match self.context {
@@ -291,9 +344,13 @@ impl AccountSession {
     }
 
     #[cfg(not(windows))]
-    fn transport(&self, arguments: &Arguments) -> Arc<dyn session::Transport> {
+    fn transport(
+        &self,
+        arguments: &Arguments,
+        ui_events: mpsc::UnboundedSender<BackendEvent>,
+    ) -> Arc<dyn session::Transport> {
         if arguments.endpoint.is_none()
-            && let Some(runtime) = self.try_teamslite_runtime()
+            && let Some(runtime) = self.try_teamslite_runtime(arguments, ui_events)
         {
             return runtime;
         }

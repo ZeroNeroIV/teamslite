@@ -10,6 +10,7 @@ use crate::cookies::CookieJar;
 use crate::dom::DomDocument;
 use crate::js::{JsEngine, TeamsJsEngine};
 use crate::net::HttpFetcher;
+use crate::oauth::OAuthTokenCache;
 
 struct TabState {
     profile_id: String,
@@ -23,6 +24,7 @@ struct TabState {
 struct ProfileState {
     cookies: CookieJar,
     js: TeamsJsEngine,
+    oauth: OAuthTokenCache,
 }
 
 /// Worker-side state machine enforcing `OriginPolicy` as defense-in-depth
@@ -386,9 +388,113 @@ impl RuntimeWorker {
                 if let Some(profile) = self.profiles.get_mut(&profile_id) {
                     profile.cookies.clear();
                     profile.js.wipe_all();
+                    profile.oauth.clear();
                 }
                 self.tabs.retain(|_, t| t.profile_id != profile_id);
                 (WorkerResponse::Ok, false)
+            }
+            HostRequest::StartDeviceAuth {
+                profile_id,
+                authority,
+                client_id,
+                scope,
+            } => {
+                if let Err(e) = platform::validate_profile_id(&profile_id) {
+                    return (Self::err("invalid_profile", e.to_string()), false);
+                }
+                let Some(fetcher) = self.fetcher.as_deref() else {
+                    return (
+                        Self::err("no_fetcher", "network fetcher unavailable in worker"),
+                        false,
+                    );
+                };
+                match crate::oauth::start_device_auth(
+                    fetcher,
+                    &self.policy,
+                    &authority,
+                    &client_id,
+                    &scope,
+                ) {
+                    Ok(prompt) => (WorkerResponse::DeviceAuthStarted(prompt), false),
+                    Err(msg) => (Self::err("device_auth_failed", msg), false),
+                }
+            }
+            HostRequest::PollDeviceAuth {
+                profile_id,
+                authority,
+                client_id,
+                device_code,
+            } => {
+                if let Err(e) = platform::validate_profile_id(&profile_id) {
+                    return (Self::err("invalid_profile", e.to_string()), false);
+                }
+                let Some(fetcher) = self.fetcher.as_deref() else {
+                    return (
+                        Self::err("no_fetcher", "network fetcher unavailable in worker"),
+                        false,
+                    );
+                };
+                let profile = self.profiles.entry(profile_id).or_default();
+                match crate::oauth::poll_device_auth(
+                    fetcher,
+                    &self.policy,
+                    &mut profile.oauth,
+                    &authority,
+                    &client_id,
+                    &device_code,
+                ) {
+                    Ok(status) => (WorkerResponse::DeviceAuthPolled(status), false),
+                    Err(msg) => (Self::err("device_poll_failed", msg), false),
+                }
+            }
+            HostRequest::RestoreRefreshToken {
+                profile_id,
+                client_id,
+                tenant_id,
+                refresh_token,
+            } => {
+                if let Err(e) = platform::validate_profile_id(&profile_id) {
+                    return (Self::err("invalid_profile", e.to_string()), false);
+                }
+                let profile = self.profiles.entry(profile_id).or_default();
+                profile.oauth.restore(client_id, tenant_id, refresh_token);
+                (WorkerResponse::Ok, false)
+            }
+            HostRequest::AcquireToken {
+                profile_id,
+                resource,
+                scope,
+                tenant,
+                margin_ms,
+                force_refresh,
+                nested_app,
+            } => {
+                if let Err(e) = platform::validate_profile_id(&profile_id) {
+                    return (Self::err("invalid_profile", e.to_string()), false);
+                }
+                let Some(fetcher) = self.fetcher.as_deref() else {
+                    return (
+                        Self::err("no_fetcher", "network fetcher unavailable in worker"),
+                        false,
+                    );
+                };
+                let profile = self.profiles.entry(profile_id).or_default();
+                match crate::oauth::acquire_token(
+                    fetcher,
+                    &self.policy,
+                    &mut profile.oauth,
+                    &resource,
+                    &scope,
+                    tenant.as_deref(),
+                    margin_ms,
+                    force_refresh,
+                    nested_app.as_ref(),
+                ) {
+                    Ok(res) => (WorkerResponse::TokenAcquired(res), false),
+                    Err(refresh_error) => {
+                        (WorkerResponse::TokenUnavailable { refresh_error }, false)
+                    }
+                }
             }
             HostRequest::Shutdown => (WorkerResponse::Ok, true),
         }

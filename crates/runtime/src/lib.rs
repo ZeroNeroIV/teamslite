@@ -8,6 +8,7 @@ pub mod dom;
 pub mod js;
 pub mod layout;
 pub mod net;
+pub mod oauth;
 pub mod worker;
 
 pub use cookies::CookieJar;
@@ -19,4 +20,5 @@ pub use net::{
     BlockingRuntimeHttpClient, HttpFetcher, HttpResponse, MockHttpFetcher, MockHttpStep, NetError,
     RuntimeHttpClient, parse_set_cookie, validate_redirect_hop,
 };
+pub use oauth::{DEFAULT_TEAMS_CLIENT_ID, OAuthTokenCache};
 pub use worker::RuntimeWorker;

@@ -123,6 +123,147 @@ impl Drop for FormSubmissionField {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NestedAppParams {
+    pub client_id: String,
+    pub redirect_uri: String,
+    pub broker_redirect_uri: String,
+}
+
+/// Device-code prompt returned by Microsoft's `/oauth2/v2.0/devicecode` endpoint.
+/// Redacts `device_code` in `Debug` and zeroizes `device_code` on drop.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceAuthPrompt {
+    pub user_code: String,
+    pub verification_uri: String,
+    pub message: String,
+    pub expires_in_secs: u64,
+    pub interval_secs: u64,
+    pub device_code: String,
+}
+
+impl std::fmt::Debug for DeviceAuthPrompt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceAuthPrompt")
+            .field("user_code", &self.user_code)
+            .field("verification_uri", &self.verification_uri)
+            .field("expires_in_secs", &self.expires_in_secs)
+            .field("interval_secs", &self.interval_secs)
+            .field(
+                "device_code",
+                if self.device_code.is_empty() {
+                    &"<empty>"
+                } else {
+                    &"[REDACTED]"
+                },
+            )
+            .finish()
+    }
+}
+
+impl Drop for DeviceAuthPrompt {
+    fn drop(&mut self) {
+        self.device_code.zeroize();
+    }
+}
+
+/// Result of polling `/oauth2/v2.0/token` for a device code.
+/// Redacts `refresh_token` in `Debug` and zeroizes it on drop.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum DeviceAuthPollStatus {
+    Pending,
+    SlowDown,
+    Authorized {
+        tenant_id: Option<String>,
+        client_id: String,
+        refresh_token: String,
+        expires_in_secs: u64,
+    },
+    Expired,
+    Denied {
+        reason: String,
+    },
+}
+
+impl std::fmt::Debug for DeviceAuthPollStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Pending => f.write_str("DeviceAuthPollStatus::Pending"),
+            Self::SlowDown => f.write_str("DeviceAuthPollStatus::SlowDown"),
+            Self::Authorized {
+                tenant_id,
+                client_id,
+                refresh_token,
+                expires_in_secs,
+            } => f
+                .debug_struct("Authorized")
+                .field("tenant_id", tenant_id)
+                .field("client_id", client_id)
+                .field(
+                    "refresh_token",
+                    if refresh_token.is_empty() {
+                        &"<empty>"
+                    } else {
+                        &"[REDACTED]"
+                    },
+                )
+                .field("expires_in_secs", expires_in_secs)
+                .finish(),
+            Self::Expired => f.write_str("DeviceAuthPollStatus::Expired"),
+            Self::Denied { reason } => f.debug_struct("Denied").field("reason", reason).finish(),
+        }
+    }
+}
+
+impl Drop for DeviceAuthPollStatus {
+    fn drop(&mut self) {
+        if let Self::Authorized { refresh_token, .. } = self {
+            refresh_token.zeroize();
+        }
+    }
+}
+
+/// Acquired OAuth2 access token (and optional rotated refresh token).
+/// Redacts secret fields in `Debug` and zeroizes them on drop.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcquireTokenResult {
+    pub access_token: String,
+    pub expires_in_secs: u64,
+    pub rotated_refresh_token: Option<String>,
+    pub tenant_id: Option<String>,
+}
+
+impl std::fmt::Debug for AcquireTokenResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AcquireTokenResult")
+            .field(
+                "access_token",
+                if self.access_token.is_empty() {
+                    &"<empty>"
+                } else {
+                    &"[REDACTED]"
+                },
+            )
+            .field("expires_in_secs", &self.expires_in_secs)
+            .field(
+                "rotated_refresh_token",
+                &self.rotated_refresh_token.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("tenant_id", &self.tenant_id)
+            .finish()
+    }
+}
+
+impl Drop for AcquireTokenResult {
+    fn drop(&mut self) {
+        self.access_token.zeroize();
+        if let Some(ref mut rot) = self.rotated_refresh_token {
+            rot.zeroize();
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HostRequest {
@@ -165,6 +306,33 @@ pub enum HostRequest {
     },
     WipeProfile {
         profile_id: String,
+    },
+    StartDeviceAuth {
+        profile_id: String,
+        authority: String,
+        client_id: String,
+        scope: String,
+    },
+    PollDeviceAuth {
+        profile_id: String,
+        authority: String,
+        client_id: String,
+        device_code: String,
+    },
+    RestoreRefreshToken {
+        profile_id: String,
+        client_id: String,
+        tenant_id: Option<String>,
+        refresh_token: String,
+    },
+    AcquireToken {
+        profile_id: String,
+        resource: String,
+        scope: String,
+        tenant: Option<String>,
+        margin_ms: u64,
+        force_refresh: bool,
+        nested_app: Option<NestedAppParams>,
     },
     Shutdown,
 }
@@ -229,6 +397,74 @@ impl std::fmt::Debug for HostRequest {
                 .debug_struct("WipeProfile")
                 .field("profile_id", profile_id)
                 .finish(),
+            Self::StartDeviceAuth {
+                profile_id,
+                authority,
+                client_id,
+                scope,
+            } => f
+                .debug_struct("StartDeviceAuth")
+                .field("profile_id", profile_id)
+                .field("authority", authority)
+                .field("client_id", client_id)
+                .field("scope", scope)
+                .finish(),
+            Self::PollDeviceAuth {
+                profile_id,
+                authority,
+                client_id,
+                device_code,
+            } => f
+                .debug_struct("PollDeviceAuth")
+                .field("profile_id", profile_id)
+                .field("authority", authority)
+                .field("client_id", client_id)
+                .field(
+                    "device_code",
+                    if device_code.is_empty() {
+                        &"<empty>"
+                    } else {
+                        &"[REDACTED]"
+                    },
+                )
+                .finish(),
+            Self::RestoreRefreshToken {
+                profile_id,
+                client_id,
+                tenant_id,
+                refresh_token,
+            } => f
+                .debug_struct("RestoreRefreshToken")
+                .field("profile_id", profile_id)
+                .field("client_id", client_id)
+                .field("tenant_id", tenant_id)
+                .field(
+                    "refresh_token",
+                    if refresh_token.is_empty() {
+                        &"<empty>"
+                    } else {
+                        &"[REDACTED]"
+                    },
+                )
+                .finish(),
+            Self::AcquireToken {
+                profile_id,
+                resource,
+                scope,
+                tenant,
+                margin_ms,
+                force_refresh,
+                nested_app,
+            } => f
+                .debug_struct("AcquireToken")
+                .field("profile_id", profile_id)
+                .field("resource", resource)
+                .field("scope", scope)
+                .field("tenant", tenant)
+                .field("margin_ms", margin_ms)
+                .field("force_refresh", force_refresh)
+                .field("nested_app", nested_app)
+                .finish(),
             Self::Shutdown => f.write_str("HostRequest::Shutdown"),
         }
     }
@@ -256,6 +492,12 @@ pub enum WorkerResponse {
     },
     Cookies {
         cookies: Vec<PolicyCookie>,
+    },
+    DeviceAuthStarted(DeviceAuthPrompt),
+    DeviceAuthPolled(DeviceAuthPollStatus),
+    TokenAcquired(AcquireTokenResult),
+    TokenUnavailable {
+        refresh_error: String,
     },
     Ok,
     Error {

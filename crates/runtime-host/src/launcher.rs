@@ -9,8 +9,9 @@ use url::Url;
 use crate::contract::{RuntimeError, RuntimeTabHandle, SessionBrowserRuntime};
 use crate::policy::{InteractiveAuthState, OriginDecision, OriginPolicy};
 use crate::protocol::{
-    FormSubmissionField, HostRequest, IpcFormInfo, PROTOCOL_VERSION, PolicyCookie, WorkerResponse,
-    decode_frame, encode_frame,
+    AcquireTokenResult, DeviceAuthPollStatus, DeviceAuthPrompt, FormSubmissionField, HostRequest,
+    IpcFormInfo, NestedAppParams, PROTOCOL_VERSION, PolicyCookie, WorkerResponse, decode_frame,
+    encode_frame,
 };
 
 struct WorkerIo {
@@ -31,6 +32,16 @@ impl RuntimeHost {
     /// Validates the strict sandbox policy, prepares the private profile
     /// directory, and spawns `worker_bin` with a stripped environment.
     pub fn spawn(worker_bin: &Path, profile_dir: &Path) -> Result<Self, RuntimeError> {
+        Self::spawn_with_live_net(worker_bin, profile_dir, false)
+    }
+
+    /// Like `spawn`, optionally enabling `TEAMS_RUNTIME_LIVE_NET=1` in the
+    /// worker environment so it can reach allowlisted Microsoft endpoints.
+    pub fn spawn_with_live_net(
+        worker_bin: &Path,
+        profile_dir: &Path,
+        live_net: bool,
+    ) -> Result<Self, RuntimeError> {
         ensure_private_dir(profile_dir)?;
         let abs_profile = if profile_dir.is_absolute() {
             profile_dir.to_path_buf()
@@ -58,6 +69,9 @@ impl RuntimeHost {
             if let Ok(val) = std::env::var(var) {
                 cmd.env(var, val);
             }
+        }
+        if live_net {
+            cmd.env("TEAMS_RUNTIME_LIVE_NET", "1");
         }
 
         if let Some(err) = runtime_sandbox::configure_command(&mut cmd, &sandbox).err() {
@@ -295,6 +309,89 @@ impl SessionBrowserRuntime for RuntimeHost {
             profile_id: profile_id.to_owned(),
         })? {
             WorkerResponse::Ok => Ok(()),
+            _ => Err(RuntimeError::UnexpectedResponse),
+        }
+    }
+
+    fn start_device_auth(
+        &self,
+        profile_id: &str,
+        authority: &str,
+        client_id: &str,
+        scope: &str,
+    ) -> Result<DeviceAuthPrompt, RuntimeError> {
+        validate_profile_id(profile_id)?;
+        match self.exchange(&HostRequest::StartDeviceAuth {
+            profile_id: profile_id.to_owned(),
+            authority: authority.to_owned(),
+            client_id: client_id.to_owned(),
+            scope: scope.to_owned(),
+        })? {
+            WorkerResponse::DeviceAuthStarted(prompt) => Ok(prompt),
+            _ => Err(RuntimeError::UnexpectedResponse),
+        }
+    }
+
+    fn poll_device_auth(
+        &self,
+        profile_id: &str,
+        authority: &str,
+        client_id: &str,
+        device_code: &str,
+    ) -> Result<DeviceAuthPollStatus, RuntimeError> {
+        validate_profile_id(profile_id)?;
+        match self.exchange(&HostRequest::PollDeviceAuth {
+            profile_id: profile_id.to_owned(),
+            authority: authority.to_owned(),
+            client_id: client_id.to_owned(),
+            device_code: device_code.to_owned(),
+        })? {
+            WorkerResponse::DeviceAuthPolled(status) => Ok(status),
+            _ => Err(RuntimeError::UnexpectedResponse),
+        }
+    }
+
+    fn restore_refresh_token(
+        &self,
+        profile_id: &str,
+        client_id: &str,
+        tenant_id: Option<&str>,
+        refresh_token: &str,
+    ) -> Result<(), RuntimeError> {
+        validate_profile_id(profile_id)?;
+        match self.exchange(&HostRequest::RestoreRefreshToken {
+            profile_id: profile_id.to_owned(),
+            client_id: client_id.to_owned(),
+            tenant_id: tenant_id.map(str::to_owned),
+            refresh_token: refresh_token.to_owned(),
+        })? {
+            WorkerResponse::Ok => Ok(()),
+            _ => Err(RuntimeError::UnexpectedResponse),
+        }
+    }
+
+    fn acquire_token(
+        &self,
+        profile_id: &str,
+        resource: &str,
+        scope: &str,
+        tenant: Option<&str>,
+        margin_ms: u64,
+        force_refresh: bool,
+        nested_app: Option<NestedAppParams>,
+    ) -> Result<Result<AcquireTokenResult, String>, RuntimeError> {
+        validate_profile_id(profile_id)?;
+        match self.exchange(&HostRequest::AcquireToken {
+            profile_id: profile_id.to_owned(),
+            resource: resource.to_owned(),
+            scope: scope.to_owned(),
+            tenant: tenant.map(str::to_owned),
+            margin_ms,
+            force_refresh,
+            nested_app,
+        })? {
+            WorkerResponse::TokenAcquired(res) => Ok(Ok(res)),
+            WorkerResponse::TokenUnavailable { refresh_error } => Ok(Err(refresh_error)),
             _ => Err(RuntimeError::UnexpectedResponse),
         }
     }

@@ -71,6 +71,8 @@ struct Arguments {
     demo_personal: bool,
     /// Live personal Teams Free path (`teams.live.com`).
     personal: bool,
+    /// Use the sandboxed out-of-process `teamslite-runtime` instead of an external browser.
+    use_runtime: bool,
     account: Option<String>,
     read_only: bool,
     database: Option<PathBuf>,
@@ -103,6 +105,7 @@ fn parse_arguments(input: impl IntoIterator<Item = String>) -> Result<Arguments,
                 arguments.demo_personal = true;
             }
             "--personal" => arguments.personal = true,
+            "--runtime" => arguments.use_runtime = true,
             store::account::ACCOUNT_FLAG => {
                 arguments.account = Some(input.next().unwrap_or_default())
             }

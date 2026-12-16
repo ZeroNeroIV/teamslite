@@ -1,7 +1,10 @@
 use thiserror::Error;
 use url::Url;
 
-use crate::protocol::{FormSubmissionField, FrameError, IpcFormInfo, PolicyCookie};
+use crate::protocol::{
+    AcquireTokenResult, DeviceAuthPollStatus, DeviceAuthPrompt, FormSubmissionField, FrameError,
+    IpcFormInfo, NestedAppParams, PolicyCookie,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RuntimeTabHandle {
@@ -77,4 +80,40 @@ pub trait SessionBrowserRuntime: Send + Sync {
     fn hold(&self, tab: &RuntimeTabHandle, held: bool) -> Result<(), RuntimeError>;
 
     fn wipe_profile(&self, profile_id: &str) -> Result<(), RuntimeError>;
+
+    fn start_device_auth(
+        &self,
+        profile_id: &str,
+        authority: &str,
+        client_id: &str,
+        scope: &str,
+    ) -> Result<DeviceAuthPrompt, RuntimeError>;
+
+    fn poll_device_auth(
+        &self,
+        profile_id: &str,
+        authority: &str,
+        client_id: &str,
+        device_code: &str,
+    ) -> Result<DeviceAuthPollStatus, RuntimeError>;
+
+    fn restore_refresh_token(
+        &self,
+        profile_id: &str,
+        client_id: &str,
+        tenant_id: Option<&str>,
+        refresh_token: &str,
+    ) -> Result<(), RuntimeError>;
+
+    #[allow(clippy::too_many_arguments)]
+    fn acquire_token(
+        &self,
+        profile_id: &str,
+        resource: &str,
+        scope: &str,
+        tenant: Option<&str>,
+        margin_ms: u64,
+        force_refresh: bool,
+        nested_app: Option<NestedAppParams>,
+    ) -> Result<Result<AcquireTokenResult, String>, RuntimeError>;
 }
