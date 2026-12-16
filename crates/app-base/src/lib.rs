@@ -63,7 +63,7 @@ pub mod user_activity;
 pub mod version;
 pub mod zoom;
 
-pub const APP_NAME: &str = "Rusty Teams";
+pub const APP_NAME: &str = "Teamslite";
 
 /// The name the desktop shows for this instance: windows, tray, toasts, autostart.
 pub fn app_name() -> std::borrow::Cow<'static, str> {

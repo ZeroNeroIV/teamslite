@@ -118,7 +118,7 @@ jobs:
           sudo add-apt-repository -y ppa:flatpak/stable
           sudo apt-get install --no-install-recommends -y flatpak flatpak-builder
           DIST="$RUNNER_TEMP/flatpak" packaging/linux/package.sh --skip-build --formats tar
-          packaging/linux/flatpak-bundle.sh --no-test "$RUNNER_TEMP"/flatpak/rusty-teams-*-linux-x86_64.tar.gz
+          packaging/linux/flatpak-bundle.sh --no-test "$RUNNER_TEMP"/flatpak/teamslite-*-linux-x86_64.tar.gz
 
       - uses: actions/upload-artifact@v7
         if: steps.flatpak.outcome == 'success'
@@ -273,15 +273,15 @@ jobs:
           }
           if [[ -f dist/teams-linux-amd64/teams ]]; then
             chmod +x dist/teams-linux-amd64/teams
-            tar -czf "release/rusty-teams-$ver-linux-amd64.tar.gz" -C dist/teams-linux-amd64 teams
+            tar -czf "release/teamslite-$ver-linux-amd64.tar.gz" -C dist/teams-linux-amd64 teams
             # The bare binary is what the Linux self-update downloads (release_feed.rs).
-            cp dist/teams-linux-amd64/teams "release/rusty-teams-$ver-linux-amd64"
+            cp dist/teams-linux-amd64/teams "release/teamslite-$ver-linux-amd64"
           else
             missing+=("linux-amd64")
           fi
-          take dist/teams-windows-amd64/teams.exe "release/rusty-teams-$ver-windows-amd64.exe" "windows-amd64"
-          take dist/teams-windows-arm64/teams.exe "release/rusty-teams-$ver-windows-arm64.exe" "windows-arm64"
-          take dist/teams-macos/teams-macos.zip "release/rusty-teams-$ver-macos-arm64.zip" "macos"
+          take dist/teams-windows-amd64/teams.exe "release/teamslite-$ver-windows-amd64.exe" "windows-amd64"
+          take dist/teams-windows-arm64/teams.exe "release/teamslite-$ver-windows-arm64.exe" "windows-arm64"
+          take dist/teams-macos/teams-macos.zip "release/teamslite-$ver-macos-arm64.zip" "macos"
           shopt -s nullglob
           packages=(dist/teams-linux-packages/*)
           if (( ${#packages[@]} )); then
@@ -332,7 +332,7 @@ jobs:
           # The public key comes from the variable the app is built with, so a mismatched secret fails here.
           { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; printf '%s' "${TEAMS_RELEASE_PUBLIC_KEY%%,*}" | base64 -d; } \
             | openssl pkey -pubin -inform DER -out "$public"
-          for binary in release/rusty-teams-*-windows-*.exe release/rusty-teams-*-linux-amd64; do
+          for binary in release/teamslite-*-windows-*.exe release/teamslite-*-linux-amd64; do
             [ -f "$binary" ] || continue
             openssl pkeyutl -sign -inkey "$key" -rawin -in "$binary" | base64 -w0 > "$binary.sig"
             base64 -d "$binary.sig" > "$signature"

@@ -4,7 +4,7 @@
 # RUSTY_TEAMS_MAINTAINER. nfpm maps NFPM_ARCH (amd64) to the pacman name (x86_64).
 #
 #   packaging/linux/package.sh --formats "deb rpm archlinux"
-name: rusty-teams
+name: teamslite
 arch: ${NFPM_ARCH}
 platform: linux
 version: ${VERSION}
@@ -14,7 +14,7 @@ release: 1
 section: net
 priority: optional
 maintainer: ${RUSTY_TEAMS_MAINTAINER}
-homepage: https://github.com/danieldaeschle/rusty-teams
+homepage: https://github.com/ZeroNeroIV/teamslite
 license: MIT
 description: |-
   A fast, native Microsoft Teams chat client.

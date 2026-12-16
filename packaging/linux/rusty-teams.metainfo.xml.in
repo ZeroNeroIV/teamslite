@@ -5,14 +5,14 @@
   <id>io.github.danieldaeschle.RustyTeams</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <name>Rusty Teams</name>
+  <name>Teamslite</name>
   <summary>A fast, native Microsoft Teams chat client</summary>
   <developer id="io.github.danieldaeschle">
     <name>Daniel Däschle</name>
   </developer>
   <description>
     <p>
-      Rusty Teams is a native Microsoft Teams client written in Rust. It signs in through
+      Teamslite is a native Microsoft Teams client written in Rust. It signs in through
       a Teams web page in your own browser, never sees your password and keeps a local
       cache, so chats open instantly and stay readable offline.
     </p>
@@ -26,8 +26,8 @@
   <launchable type="desktop-id">rusty-teams.desktop</launchable>
   <icon type="stock">rusty-teams</icon>
   <!-- Only url types known to appstream 0.15 (Ubuntu 22.04, where CI validates): no vcs-browser. -->
-  <url type="homepage">https://github.com/danieldaeschle/rusty-teams</url>
-  <url type="bugtracker">https://github.com/danieldaeschle/rusty-teams/issues</url>
+  <url type="homepage">https://github.com/ZeroNeroIV/teamslite</url>
+  <url type="bugtracker">https://github.com/ZeroNeroIV/teamslite/issues</url>
   <categories>
     <category>Network</category>
     <category>InstantMessaging</category>

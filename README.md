@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="crates/app/assets/icon/teams-fast-256.png" alt="Rusty Teams logo" width="112">
+<img src="crates/app/assets/icon/teams-fast-256.png" alt="Teamslite logo" width="112">
 
-# Rusty Teams
+# Teamslite
 
 **A native Microsoft Teams client, written in Rust. Runs on Windows, Linux and macOS. Just sign in.**
 
@@ -23,7 +23,7 @@
 
 ## Install
 
-Download the build for your platform from [Releases](https://github.com/danieldaeschle/rusty-teams/releases) and sign in with your work account.
+Download the build for your platform from [Releases](https://github.com/ZeroNeroIV/teamslite/releases) and sign in with your work account.
 
 - Works in company tenants: just sign in with your work account. Nothing to register, it uses the Teams web app your account may already use.
 - Starts from a local cache, then syncs live over the Teams realtime socket.
@@ -120,10 +120,10 @@ Release builds include an OAuth client. To use your own, paste its client ID and
 
 ## How it works
 
-Rusty Teams signs you in through a hidden Teams web page and borrows that page's tokens for its API calls.
+Teamslite signs you in through a hidden Teams web page and borrows that page's tokens for its API calls.
 
 ```
-+--------------------------- Rusty Teams (Rust) ---------------------------+
++---------------------------- Teamslite (Rust) ----------------------------+
 |  app        window: sidebar, conversation, composer, calls               |
 |  app-state  session that window reads and writes                         |
 |  core       sync engine and the draft model                              |
