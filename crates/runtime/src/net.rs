@@ -15,7 +15,7 @@ pub const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 #[derive(Debug, Error)]
 pub enum NetError {
     #[error("HTTP client build/request error: {0}")]
-    Client(#[from] reqwest::Error),
+    Client(String),
     #[error("invalid redirect URL: {0}")]
     InvalidUrl(#[from] url::ParseError),
     #[error("origin or redirect target denied by policy: {0}")]
@@ -26,6 +26,18 @@ pub enum NetError {
     MissingLocation,
     #[error("HTTP response exceeds {MAX_RESPONSE_BYTES} byte limit")]
     BodyTooLarge,
+}
+
+impl From<reqwest::Error> for NetError {
+    fn from(err: reqwest::Error) -> Self {
+        let mut chain = vec![err.to_string()];
+        let mut source = std::error::Error::source(&err);
+        while let Some(cause) = source {
+            chain.push(cause.to_string());
+            source = cause.source();
+        }
+        NetError::Client(chain.join(": "))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -192,6 +192,8 @@ fn apply_landlock_best_effort(
         return Err(err);
     }
 
+    let file_bits =
+        LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_WRITE_FILE;
     let add_path = |path: &std::path::Path, access: u64| {
         let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
             return;
@@ -200,18 +202,26 @@ fn apply_landlock_best_effort(
         if fd < 0 {
             return;
         }
-        let path_attr = LandlockPathBeneathAttr {
-            allowed_access: access,
-            parent_fd: fd,
-        };
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        let fstat_ok = unsafe { libc::fstat(fd, &mut st) } == 0;
+        let is_dir = fstat_ok && (st.st_mode & libc::S_IFMT) == libc::S_IFDIR;
+        let effective_access = if is_dir { access } else { access & file_bits };
+        if effective_access != 0 {
+            let path_attr = LandlockPathBeneathAttr {
+                allowed_access: effective_access,
+                parent_fd: fd,
+            };
+            unsafe {
+                let _ = libc::syscall(
+                    SYS_LANDLOCK_ADD_RULE,
+                    ruleset_fd,
+                    LANDLOCK_RULE_PATH_BENEATH,
+                    &raw const path_attr,
+                    0u32,
+                );
+            }
+        }
         unsafe {
-            let _ = libc::syscall(
-                SYS_LANDLOCK_ADD_RULE,
-                ruleset_fd,
-                LANDLOCK_RULE_PATH_BENEATH,
-                &raw const path_attr,
-                0u32,
-            );
             libc::close(fd);
         }
     };
@@ -223,7 +233,15 @@ fn apply_landlock_best_effort(
         "/etc/ld.so.cache",
         "/etc/ssl",
         "/etc/ca-certificates",
+        "/etc/pki",
         "/etc/resolv.conf",
+        "/etc/nsswitch.conf",
+        "/etc/hosts",
+        "/etc/host.conf",
+        "/etc/gai.conf",
+        "/etc/services",
+        "/etc/protocols",
+        "/run/systemd/resolve",
     ] {
         add_path(std::path::Path::new(ro), read_access);
     }

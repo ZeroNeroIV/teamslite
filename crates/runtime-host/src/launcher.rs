@@ -70,6 +70,18 @@ impl RuntimeHost {
                 cmd.env(var, val);
             }
         }
+        for var in [
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "NO_PROXY",
+            "https_proxy",
+            "http_proxy",
+            "no_proxy",
+        ] {
+            if let Ok(val) = std::env::var(var) {
+                cmd.env(var, val);
+            }
+        }
         if live_net {
             cmd.env("TEAMS_RUNTIME_LIVE_NET", "1");
         }
