@@ -93,6 +93,36 @@ pub struct IpcFormInfo {
     pub fields: Vec<IpcFormField>,
 }
 
+/// Form field submitted via `HostRequest::SubmitForm`.
+/// Redacts `value` in `Debug` and zeroizes `value` on drop.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FormSubmissionField {
+    pub name: String,
+    pub value: String,
+}
+
+impl std::fmt::Debug for FormSubmissionField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FormSubmissionField")
+            .field("name", &self.name)
+            .field(
+                "value",
+                if self.value.is_empty() {
+                    &"<empty>"
+                } else {
+                    &"[REDACTED]"
+                },
+            )
+            .finish()
+    }
+}
+
+impl Drop for FormSubmissionField {
+    fn drop(&mut self) {
+        self.value.zeroize();
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HostRequest {
@@ -107,6 +137,11 @@ pub enum HostRequest {
     },
     GetDomForms {
         tab_id: u64,
+    },
+    SubmitForm {
+        tab_id: u64,
+        form_index: usize,
+        fields: Vec<FormSubmissionField>,
     },
     Evaluate {
         tab_id: u64,
@@ -154,6 +189,16 @@ impl std::fmt::Debug for HostRequest {
             Self::GetDomForms { tab_id } => f
                 .debug_struct("GetDomForms")
                 .field("tab_id", tab_id)
+                .finish(),
+            Self::SubmitForm {
+                tab_id,
+                form_index,
+                fields,
+            } => f
+                .debug_struct("SubmitForm")
+                .field("tab_id", tab_id)
+                .field("form_index", form_index)
+                .field("field_count", &fields.len())
                 .finish(),
             Self::Evaluate { tab_id, script } => f
                 .debug_struct("Evaluate")

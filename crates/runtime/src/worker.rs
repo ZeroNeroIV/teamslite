@@ -215,6 +215,109 @@ impl RuntimeWorker {
                     false,
                 )
             }
+            HostRequest::SubmitForm {
+                tab_id,
+                form_index,
+                fields,
+            } => {
+                let Some((profile_id, tab_url, form)) = self.tabs.get(&tab_id).and_then(|t| {
+                    t.dom
+                        .forms
+                        .get(form_index)
+                        .cloned()
+                        .map(|f| (t.profile_id.clone(), t.url.clone(), f))
+                }) else {
+                    return (
+                        Self::err(
+                            "unknown_form",
+                            format!("tab {tab_id} or form {form_index} not found"),
+                        ),
+                        false,
+                    );
+                };
+                let target_url = if form.action.is_empty() {
+                    tab_url.clone()
+                } else {
+                    match tab_url.join(&form.action) {
+                        Ok(u) => u,
+                        Err(e) => return (Self::err("invalid_url", e.to_string()), false),
+                    }
+                };
+                if self.policy.check_url(&target_url, Some(&self.auth_state))
+                    == OriginDecision::Denied
+                {
+                    return (
+                        Self::err(
+                            "origin_denied",
+                            format!(
+                                "form action denied by worker policy: {}",
+                                target_url.origin().ascii_serialization()
+                            ),
+                        ),
+                        false,
+                    );
+                }
+
+                // Merge hidden form fields with caller-supplied overrides.
+                let mut merged: Vec<(String, String)> = form
+                    .fields
+                    .iter()
+                    .filter(|f| f.input_type == "hidden" && !f.name.is_empty())
+                    .map(|f| (f.name.clone(), f.value.clone()))
+                    .collect();
+                for sub in &fields {
+                    if let Some(existing) = merged.iter_mut().find(|(k, _)| k == &sub.name) {
+                        existing.1 = sub.value.clone();
+                    } else {
+                        merged.push((sub.name.clone(), sub.value.clone()));
+                    }
+                }
+
+                let Some(fetcher) = &self.fetcher else {
+                    return (
+                        Self::err("no_fetcher", "HTTP fetcher is not enabled in worker"),
+                        false,
+                    );
+                };
+                let profile = self.profiles.entry(profile_id).or_default();
+                let outcome = if form.method == "get" {
+                    fetcher.fetch_get(
+                        &target_url,
+                        &mut profile.cookies,
+                        &self.policy,
+                        &mut self.auth_state,
+                    )
+                } else {
+                    fetcher.fetch_post_form(
+                        &target_url,
+                        &merged,
+                        &mut profile.cookies,
+                        &self.policy,
+                        &mut self.auth_state,
+                    )
+                };
+                match outcome {
+                    Ok(resp) => {
+                        let tab = self.tabs.get_mut(&tab_id).expect("tab exists");
+                        tab.url = resp.final_url.clone();
+                        let html = String::from_utf8_lossy(&resp.body);
+                        tab.dom = DomDocument::parse(&html);
+                        let title = if tab.dom.title.is_empty() {
+                            tab.url.host_str().unwrap_or("TeamsLite").to_owned()
+                        } else {
+                            tab.dom.title.clone()
+                        };
+                        (
+                            WorkerResponse::Navigated {
+                                url: tab.url.to_string(),
+                                title,
+                            },
+                            false,
+                        )
+                    }
+                    Err(e) => (Self::err("net_error", e.to_string()), false),
+                }
+            }
             HostRequest::Evaluate { tab_id, script } => {
                 let Some(tab) = self.tabs.get(&tab_id) else {
                     return (

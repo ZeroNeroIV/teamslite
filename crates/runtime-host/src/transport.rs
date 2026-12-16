@@ -281,6 +281,15 @@ mod tests {
             Ok(("Teams".into(), Vec::new()))
         }
 
+        fn submit_form(
+            &self,
+            _tab: &RuntimeTabHandle,
+            _form_index: usize,
+            _fields: Vec<crate::FormSubmissionField>,
+        ) -> Result<String, RuntimeError> {
+            Ok("Teams".into())
+        }
+
         fn evaluate_script(
             &self,
             _tab: &RuntimeTabHandle,

@@ -192,6 +192,83 @@ impl RuntimeHttpClient {
 
         Err(NetError::TooManyRedirects)
     }
+
+    /// Executes an HTTPS POST (`application/x-www-form-urlencoded`), validating
+    /// `start_url` and every redirect hop against `OriginPolicy`.
+    pub async fn fetch_post_form_following_policy(
+        &self,
+        start_url: &Url,
+        fields: &[(String, String)],
+        cookies: &mut CookieJar,
+        policy: &OriginPolicy,
+        auth: &mut InteractiveAuthState,
+    ) -> Result<HttpResponse, NetError> {
+        if policy.check_url(start_url, Some(auth)) == OriginDecision::Denied {
+            return Err(NetError::RedirectDenied(
+                start_url.origin().ascii_serialization(),
+            ));
+        }
+
+        let mut current = start_url.clone();
+        let mut is_post = true;
+        for _ in 0..=MAX_REDIRECTS {
+            let mut req = if is_post {
+                self.client.post(current.clone()).form(fields)
+            } else {
+                self.client.get(current.clone())
+            };
+            let jar_cookies = cookies.get_for_origin(&current, true);
+            if !jar_cookies.is_empty() {
+                let header_val = jar_cookies
+                    .into_iter()
+                    .map(|c| format!("{}={}", c.name, c.value))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                req = req.header(reqwest::header::COOKIE, header_val);
+            }
+
+            let resp = req.send().await?;
+            for set_cookie in resp.headers().get_all(reqwest::header::SET_COOKIE) {
+                if let Ok(raw) = set_cookie.to_str()
+                    && let Some(parsed) = parse_set_cookie(raw, &current)
+                {
+                    cookies.set(parsed, Some(&current));
+                }
+            }
+
+            let status = resp.status();
+            if status.is_redirection() {
+                let location = resp
+                    .headers()
+                    .get(reqwest::header::LOCATION)
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or(NetError::MissingLocation)?;
+                current = validate_redirect_hop(&current, location, policy, auth)?;
+                if matches!(status.as_u16(), 301..=303) {
+                    is_post = false;
+                }
+                continue;
+            }
+
+            let content_type = resp
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            let bytes = resp.bytes().await?;
+            if bytes.len() > MAX_RESPONSE_BYTES {
+                return Err(NetError::BodyTooLarge);
+            }
+            return Ok(HttpResponse {
+                final_url: current,
+                status: status.as_u16(),
+                content_type,
+                body: bytes.to_vec(),
+            });
+        }
+
+        Err(NetError::TooManyRedirects)
+    }
 }
 
 /// Blocking `HttpFetcher` backed by `RuntimeHttpClient` (`rustls`) and a
@@ -225,6 +302,20 @@ impl HttpFetcher for BlockingRuntimeHttpClient {
                 .fetch_get_following_policy(url, cookies, policy, auth),
         )
     }
+
+    fn fetch_post_form(
+        &self,
+        url: &Url,
+        fields: &[(String, String)],
+        cookies: &mut CookieJar,
+        policy: &OriginPolicy,
+        auth: &mut InteractiveAuthState,
+    ) -> Result<HttpResponse, NetError> {
+        self.rt.block_on(
+            self.client
+                .fetch_post_form_following_policy(url, fields, cookies, policy, auth),
+        )
+    }
 }
 
 /// Synchronous HTTP fetch abstraction used by `RuntimeWorker` so live `rustls`
@@ -233,6 +324,15 @@ pub trait HttpFetcher: Send {
     fn fetch_get(
         &self,
         url: &Url,
+        cookies: &mut CookieJar,
+        policy: &OriginPolicy,
+        auth: &mut InteractiveAuthState,
+    ) -> Result<HttpResponse, NetError>;
+
+    fn fetch_post_form(
+        &self,
+        url: &Url,
+        fields: &[(String, String)],
         cookies: &mut CookieJar,
         policy: &OriginPolicy,
         auth: &mut InteractiveAuthState,
@@ -257,6 +357,7 @@ pub enum MockHttpStep {
 #[derive(Debug, Default, Clone)]
 pub struct MockHttpFetcher {
     routes: HashMap<String, MockHttpStep>,
+    post_routes: HashMap<String, MockHttpStep>,
 }
 
 impl MockHttpFetcher {
@@ -267,12 +368,15 @@ impl MockHttpFetcher {
     pub fn insert(&mut self, url: impl Into<String>, step: MockHttpStep) {
         self.routes.insert(url.into(), step);
     }
-}
 
-impl HttpFetcher for MockHttpFetcher {
-    fn fetch_get(
+    pub fn insert_post(&mut self, url: impl Into<String>, step: MockHttpStep) {
+        self.post_routes.insert(url.into(), step);
+    }
+
+    fn run_mock_chain(
         &self,
         start_url: &Url,
+        first_is_post: bool,
         cookies: &mut CookieJar,
         policy: &OriginPolicy,
         auth: &mut InteractiveAuthState,
@@ -284,10 +388,17 @@ impl HttpFetcher for MockHttpFetcher {
         }
 
         let mut current = start_url.clone();
+        let mut use_post = first_is_post;
         for _ in 0..=MAX_REDIRECTS {
-            let step = self.routes.get(current.as_str()).ok_or_else(|| {
+            let table = if use_post {
+                &self.post_routes
+            } else {
+                &self.routes
+            };
+            let step = table.get(current.as_str()).ok_or_else(|| {
                 NetError::RedirectDenied(format!("unmocked route: {}", current.as_str()))
             })?;
+            use_post = false;
             match step {
                 MockHttpStep::Redirect {
                     location,
@@ -323,6 +434,29 @@ impl HttpFetcher for MockHttpFetcher {
             }
         }
         Err(NetError::TooManyRedirects)
+    }
+}
+
+impl HttpFetcher for MockHttpFetcher {
+    fn fetch_get(
+        &self,
+        start_url: &Url,
+        cookies: &mut CookieJar,
+        policy: &OriginPolicy,
+        auth: &mut InteractiveAuthState,
+    ) -> Result<HttpResponse, NetError> {
+        self.run_mock_chain(start_url, false, cookies, policy, auth)
+    }
+
+    fn fetch_post_form(
+        &self,
+        start_url: &Url,
+        _fields: &[(String, String)],
+        cookies: &mut CookieJar,
+        policy: &OriginPolicy,
+        auth: &mut InteractiveAuthState,
+    ) -> Result<HttpResponse, NetError> {
+        self.run_mock_chain(start_url, true, cookies, policy, auth)
     }
 }
 
