@@ -344,6 +344,10 @@ impl Session {
         }
     }
 
+    pub fn supports_cdp(&self) -> bool {
+        self.transport.supports_cdp()
+    }
+
     /// Keeps the app tab where it is until the guard drops, e.g. for the length of a call.
     pub fn hold_tab(&self, app: App) -> TabHold {
         self.transport.hold(app, true);

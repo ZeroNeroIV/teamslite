@@ -104,6 +104,67 @@ impl CsaTransport for SkypeTokenTransport {
                 request.url
             )));
         }
+        if !self.session.supports_cdp() {
+            let csa_token = self
+                .session
+                .access_token(App::Teams, &self.scope, false)
+                .await?;
+            let auth = crate::ams::native_skype_token(&self.session).await?;
+            session::ensure_crypto_provider();
+            let client = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(30))
+                .build()
+                .map_err(|e| {
+                    Error::UnexpectedAnswer(format!("skype transport client build failed: {e}"))
+                })?;
+            let method = match request.method {
+                session::Method::Get => reqwest::Method::GET,
+                session::Method::Post => reqwest::Method::POST,
+                session::Method::Put => reqwest::Method::PUT,
+                session::Method::Delete => reqwest::Method::DELETE,
+                session::Method::Patch => reqwest::Method::PATCH,
+            };
+            let mut req = client
+                .request(method, &request.url)
+                .bearer_auth(csa_token)
+                .header("x-skypetoken", auth.skype_token.as_str());
+            if let Some(chat_service) = auth.chat_service.as_deref() {
+                req = req.header("x-csendpoint", chat_service);
+            }
+            for (name, value) in &request.headers {
+                req = req.header(name, value);
+            }
+            if let Some(body) = request.body {
+                if !request
+                    .headers
+                    .iter()
+                    .any(|(name, _)| name.eq_ignore_ascii_case("Content-Type"))
+                {
+                    req = req.header(reqwest::header::CONTENT_TYPE, "application/json");
+                }
+                req = req.body(body.to_string());
+            }
+            let resp = req.send().await.map_err(|e| {
+                Error::UnexpectedAnswer(format!("skype transport send failed: {e}"))
+            })?;
+            let status = resp.status().as_u16();
+            let retry_after = resp
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            let text = resp.text().await.unwrap_or_default();
+            let body = if text.is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_str(&text).unwrap_or(Value::String(text))
+            };
+            return Ok(ApiResponse {
+                status,
+                retry_after,
+                body,
+            });
+        }
         let answer = self
             .session
             .run_with_token(

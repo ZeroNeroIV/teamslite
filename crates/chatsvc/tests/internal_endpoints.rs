@@ -34,6 +34,10 @@ const ALLOWED_PATHS: &[(&str, &str)] = &[
         "runtime-host/",
         "sandboxed runtime origin allowlist and session transport",
     ),
+    (
+        "runtime/src/oauth.rs",
+        "sandboxed runtime Microsoft OAuth2 device-code and token refresh",
+    ),
     ("app-base/src/task_dialog/sdk.rs", "task dialog host origin"),
     ("core/src/links.rs", "link classification"),
     ("core/src/meeting_join.rs", "meeting join link parsing"),
