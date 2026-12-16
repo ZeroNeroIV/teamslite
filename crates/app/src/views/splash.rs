@@ -1,10 +1,13 @@
 use std::time::{Duration, Instant};
 
-use gpui_kit::component::v_flex;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::title_bar::{TITLE_BAR_HEIGHT, app_icon_image};
+use super::widgets::icon;
 use crate::backend::ConnectionState;
 use crate::browser_sign_in::BrowserSignInState;
 use crate::i18n::tr;
@@ -213,12 +216,32 @@ impl Splash {
             .child(bar(running, still))
             .child(status_line(status, still))
             .child(
-                div()
+                h_flex()
                     .mt(px(6.))
-                    .h(px(16.))
+                    .h(px(22.))
+                    .items_center()
+                    .justify_center()
+                    .gap(px(6.))
                     .text_size(px(HINT_SIZE))
                     .text_color(theme::text_faint())
-                    .children(hint),
+                    .children(hint.clone())
+                    .children(hint.as_deref().and_then(extract_device_code).map(|code| {
+                        let code = code.to_owned();
+                        div()
+                            .id("splash-copy-device-code")
+                            .cursor_pointer()
+                            .p(px(3.))
+                            .rounded(px(4.))
+                            .hover(|button| button.bg(theme::row_hover()))
+                            .tooltip(|window, cx| {
+                                Tooltip::new(tr("card.copy_code")).build(window, cx)
+                            })
+                            .on_click(move |_, _, cx| {
+                                cx.stop_propagation();
+                                cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+                            })
+                            .child(icon(IconName::Copy, 13., theme::text_muted()))
+                    })),
             )
             .children(action.map(|action| div().mt(px(12.)).child(action)));
         Some(match fading {
@@ -232,6 +255,12 @@ impl Splash {
             _ => overlay.into_any_element(),
         })
     }
+}
+
+fn extract_device_code(hint: &str) -> Option<&str> {
+    let rest = hint.split("(code: ").nth(1)?;
+    let code = rest.split(')').next()?.trim();
+    (!code.is_empty()).then_some(code)
 }
 
 fn logo(app_icon: crate::appearance::AppIcon, still: bool) -> AnyElement {
@@ -501,5 +530,19 @@ mod tests {
         };
         assert!(!running);
         assert_translated(&status);
+    }
+
+    #[test]
+    fn extracts_device_code_from_sign_in_hint() {
+        assert_eq!(
+            super::extract_device_code(
+                "Sign-in page: https://login.microsoft.com/device (code: C9BNXL5YF)"
+            ),
+            Some("C9BNXL5YF")
+        );
+        assert_eq!(
+            super::extract_device_code("Sign-in page: idp.example.org"),
+            None
+        );
     }
 }
